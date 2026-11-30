@@ -8,28 +8,35 @@ const byName = (a: { name: string }, b: { name: string }) =>
 
 // Datos de una página admin: lista `GET path`, crea con `POST path` o, si hay
 // una fila en `editing`, la edita con `PATCH path/:id`. `save` devuelve true
-// si guardó, para que el formulario se limpie.
+// si guardó, para que el formulario se cierre. `status` es el de la carga;
+// `error` es solo el del último guardado.
 export function useAdminResource<T extends Row, Body>(
   path: string,
   accessToken: string,
-  messages: { loadError: string; saveError: string },
+  messages: { saveError: string },
   // Sin `name` (p. ej. suscripciones) hay que pasar el orden.
   compare: (a: T, b: T) => number = byName as never,
 ) {
   const [rows, setRows] = useState<T[]>([]);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(
+    "loading",
+  );
   const [editing, setEditing] = useState<T>();
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
 
   const api = useMemo(() => createApi(accessToken), [accessToken]);
-  const { loadError, saveError } = messages;
+  const { saveError } = messages;
 
   useEffect(() => {
     api
       .get<T[]>(path)
-      .then(({ data }) => setRows(data))
-      .catch(() => setError(loadError));
-  }, [api, path, loadError, version]);
+      .then(({ data }) => {
+        setRows(data);
+        setStatus("ready");
+      })
+      .catch(() => setStatus("error"));
+  }, [api, path, version]);
 
   async function save(body: Body): Promise<boolean> {
     try {
@@ -64,6 +71,21 @@ export function useAdminResource<T extends Row, Body>(
 
   // Vuelve a pedir la lista (p. ej. tras un cambio que hizo otra ruta).
   const reload = () => setVersion((v) => v + 1);
+  const retry = () => {
+    setStatus("loading");
+    reload();
+  };
 
-  return { rows, editing, setEditing, save, act, reload, error };
+  return {
+    rows,
+    status,
+    editing,
+    setEditing,
+    save,
+    act,
+    reload,
+    retry,
+    error,
+    setError,
+  };
 }

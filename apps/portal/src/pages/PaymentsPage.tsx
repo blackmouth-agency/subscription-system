@@ -369,6 +369,7 @@ export default function PaymentsPage({ accessToken }: { accessToken: string }) {
 
   return (
     <CollectionsTemplate
+      title="Cobros"
       action={
         ready?.any ? (
           <Button onClick={() => openPayment()}>

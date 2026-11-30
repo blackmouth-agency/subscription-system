@@ -1,13 +1,15 @@
 import type { ReactNode } from "react";
 import { cx } from "../lib/cx";
-// Cobros: aviso, totales y la tarjeta principal.
+// Pantalla de lista: título + acción, aviso, totales y la tarjeta principal.
 // Solo coloca; no lleva datos ni lógica.
 export default function CollectionsTemplate({
+  title,
   action,
   notice,
   totals,
   children,
 }: {
+  title: string;
   action?: ReactNode;
   notice?: ReactNode;
   totals?: ReactNode;
@@ -25,13 +27,13 @@ export default function CollectionsTemplate({
       )}
     >
       <div className="flex min-h-8 items-center justify-between gap-4">
-        <h2 className="text-titulo">Cobros</h2>
+        <h2 className="text-titulo">{title}</h2>
         {action}
       </div>
       {notice}
       {totals}
       <section
-        aria-label="Cobros"
+        aria-label={title}
         className={cx(
           "flex min-h-0 min-w-0 flex-1 flex-col rounded-tarjeta",
           "bg-superficie min-[861px]:overflow-hidden",
