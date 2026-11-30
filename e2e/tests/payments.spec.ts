@@ -81,9 +81,9 @@ test("el admin ve los cobros, filtra, busca y registra un pago", async ({
   await page.getByRole("button", { name: "Registrar pago", exact: true })
     .click();
   const dialog = page.getByRole("dialog", { name: "Registrar pago manual" });
-  const option = dialog.locator("option", { hasText: a });
-  await dialog.getByLabel("Suscripción")
-    .selectOption(await option.getAttribute("value"));
+  await dialog.getByLabel("Suscripción").fill(a);
+  // La lista flota en un portal, fuera del diálogo.
+  await page.getByRole("option", { name: new RegExp(a) }).click();
   await expect(dialog.getByRole("status")).toBeVisible();
   await dialog.getByRole("button", { name: "Registrar pago" }).click();
   await expect(page.getByText("Registramos el pago.")).toBeVisible();

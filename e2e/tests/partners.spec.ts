@@ -1,22 +1,20 @@
 import { expect, test } from "@playwright/test";
-import { createUser, signInAt } from "./helpers";
+import { addPartner, createUser, findRow, rowAction, signInAt } from "./helpers";
 
 test("el admin crea un socio, lo edita y ve el cambio", async ({ page }) => {
   await signInAt(page, await createUser(true), "/admin/partners");
   const name = `Socio ${crypto.randomUUID()}`;
+  await addPartner(page, name, { contact: "Laura", account: "Bancolombia 123" });
 
-  await page.getByLabel("Nombre o razón social").fill(name);
-  await page.getByLabel("Contacto").fill("Laura");
-  await page.getByLabel("Cuenta receptora").fill("Bancolombia 123");
-  await page.getByRole("button", { name: "Crear socio" }).click();
-
-  const row = page.getByRole("row", { name: new RegExp(name) });
+  const row = await findRow(page, "socios", name);
   await expect(row).toContainText("Laura");
+  await expect(row).toContainText("Activo");
 
-  await row.getByRole("button", { name: "Editar" }).click();
-  await page.getByLabel("Teléfono / WhatsApp").fill("3001234567");
-  await page.getByLabel("Activo").uncheck();
-  await page.getByRole("button", { name: "Guardar socio" }).click();
+  await rowAction(page, row, "Editar");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Teléfono / WhatsApp").fill("3001234567");
+  await dialog.getByLabel("Activo").uncheck();
+  await dialog.getByRole("button", { name: "Guardar socio" }).click();
 
   await expect(row).toContainText("3001234567");
   await expect(row).toContainText("Inactivo");
