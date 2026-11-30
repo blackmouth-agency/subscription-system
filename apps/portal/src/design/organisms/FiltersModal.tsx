@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import Combobox from "../molecules/Combobox";
 import FormField from "../molecules/FormField";
 import { noFilters } from "../lib/collections";
 import { statusLabels } from "../lib/format";
@@ -59,36 +60,24 @@ export default function FiltersModal({
         <div className="col-span-2">
           <FormField label="Producto">
             {(p) => (
-              <NativeSelect
+              <Combobox
                 {...p}
+                options={products}
                 value={filters.productId}
-                onChange={(e) => set({ productId: e.target.value })}
-              >
-                <option value="">Todos</option>
-                {products.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </NativeSelect>
+                onChange={(productId) => set({ productId })}
+              />
             )}
           </FormField>
         </div>
         <div className="col-span-2">
           <FormField label="Cliente">
             {(p) => (
-              <NativeSelect
+              <Combobox
                 {...p}
+                options={clients}
                 value={filters.clientId}
-                onChange={(e) => set({ clientId: e.target.value })}
-              >
-                <option value="">Todos</option>
-                {clients.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </NativeSelect>
+                onChange={(clientId) => set({ clientId })}
+              />
             )}
           </FormField>
         </div>

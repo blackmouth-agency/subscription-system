@@ -1,11 +1,12 @@
 import { uuid } from "../lib/uuid";
 import { Wallet } from "lucide-react";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { NativeSelect } from "@/components/ui/native-select";
+import Combobox from "../molecules/Combobox";
 import CoverageList from "../molecules/CoverageList";
 import FormField from "../molecules/FormField";
 import { cx } from "../lib/cx";
@@ -74,6 +75,7 @@ function PaymentForm({
   const [serverError, setServerError] = useState("");
   const {
     register,
+    control,
     handleSubmit,
     watch,
     formState: { errors, isSubmitting },
@@ -123,23 +125,27 @@ function PaymentForm({
                 <option value={chosen}>{selected?.label}</option>
               </NativeSelect>
             ) : (
-              <NativeSelect
-                {...p}
-                {...register("subscriptionId", {
-                  required: "Elige la suscripción.",
-                  onChange: () => {
-                    setCount(1);
-                    setCountError("");
-                  },
-                })}
-              >
-                <option value="">Elige una suscripción</option>
-                {subscriptions.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                  </option>
-                ))}
-              </NativeSelect>
+              <Controller
+                control={control}
+                name="subscriptionId"
+                rules={{ required: "Elige la suscripción." }}
+                render={({ field }) => (
+                  <Combobox
+                    {...p}
+                    allLabel="Elige una suscripción"
+                    options={subscriptions.map((s) => ({
+                      value: s.id,
+                      label: s.label,
+                    }))}
+                    value={field.value}
+                    onChange={(id) => {
+                      field.onChange(id);
+                      setCount(1);
+                      setCountError("");
+                    }}
+                  />
+                )}
+              />
             )
           }
         </FormField>

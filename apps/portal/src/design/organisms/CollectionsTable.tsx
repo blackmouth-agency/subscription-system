@@ -117,7 +117,9 @@ export default function CollectionsTable({
                   <span className="num">{formatCop(r.amount)}</span>
                 </TableCell>
                 <TableCell>
-                  <Badge variant={r.status}>{statusLabels[r.status]}</Badge>
+                  <Badge variant={r.status} className="w-24 justify-center">
+                    {statusLabels[r.status]}
+                  </Badge>
                 </TableCell>
               </TableRow>
             ),
