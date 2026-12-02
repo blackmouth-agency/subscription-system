@@ -24,8 +24,9 @@ export const positiveInt = (message: string) => ({
     (Number.isInteger(n) && (n ?? 0) > 0) || message,
 });
 
-// `toLocaleDateString("sv")` da YYYY-MM-DD en hora local.
-export const today = () => new Date().toLocaleDateString("sv");
+// Hoy en Bogotá como YYYY-MM-DD ("sv"), igual que la API y la base.
+export const today = () =>
+  new Date().toLocaleDateString("sv", { timeZone: "America/Bogota" });
 
 // Filas con `id` y `name` -> opciones de un `select`.
 export const toOptions = (rows: { id: string; name: string }[]) =>

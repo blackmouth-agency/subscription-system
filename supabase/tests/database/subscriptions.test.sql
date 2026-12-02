@@ -26,7 +26,7 @@ select lives_ok(
 select is(
   (select row(status, commission, receiver, cycle_date)::text
    from public.subscriptions),
-  row('pending', 0, 'agency', current_date)::text,
+  row('pending', 0, 'agency', (now() at time zone 'America/Bogota')::date)::text,
   'valores por defecto: pendiente, comisión 0, agencia, hoy'
 );
 select is(

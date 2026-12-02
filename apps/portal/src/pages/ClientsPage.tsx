@@ -1,29 +1,85 @@
+import { Plus } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import RowMenu from "../design/molecules/RowMenu";
+import ClientModal, { type ClientData } from "../design/organisms/ClientModal";
+import ResourceList from "../design/organisms/ResourceList";
+import CollectionsTemplate from "../design/templates/CollectionsTemplate";
 import { useAdminResource } from "../hooks/useAdminResource";
-import ClientForm, { type ClientData } from "../organisms/ClientForm";
-import ClientTable, { type Client } from "../organisms/ClientTable";
-import FormTableTemplate from "../templates/FormTableTemplate";
+import type { Client } from "../resources";
 
 export default function ClientsPage({ accessToken }: { accessToken: string }) {
-  const { rows, editing, setEditing, save, error } = useAdminResource<
-    Client,
-    ClientData
-  >("/clients", accessToken, {
-    loadError: "No pudimos cargar los clientes.",
-    saveError: "No pudimos guardar el cliente.",
-  });
+  const { rows, status, editing, setEditing, save, error, setError, retry } =
+    useAdminResource<Client, ClientData>("/clients", accessToken, {
+      saveError: "No pudimos guardar el cliente.",
+    });
+  const [creating, setCreating] = useState(false);
+  const create = () => {
+    setError("");
+    setCreating(true);
+  };
+  const newButton = (
+    <Button onClick={create}>
+      <Plus aria-hidden="true" strokeWidth={1.6} className="size-4.5" />
+      Nuevo cliente
+    </Button>
+  );
 
   return (
-    <FormTableTemplate
-      form={
-        <ClientForm
-          key={editing?.id}
-          client={editing}
-          onSubmit={save}
-          onCancel={() => setEditing(undefined)}
-          error={error}
-        />
-      }
-      table={<ClientTable clients={rows} onEdit={setEditing} />}
-    />
+    <CollectionsTemplate
+      title="Clientes"
+      action={status === "ready" && rows.length > 0 ? newButton : undefined}
+    >
+      <ResourceList
+        noun="clientes"
+        caption="Clientes"
+        rows={rows}
+        status={status}
+        onRetry={retry}
+        searchOf={(c) => `${c.name} ${c.contact_name} ${c.email} ${c.phone}`}
+        columns={[
+          { header: "Nombre", cell: (c) => c.name },
+          { header: "Contacto", cell: (c) => c.contact_name },
+          { header: "Correo", cell: (c) => c.email },
+          { header: "Teléfono", cell: (c) => c.phone },
+        ]}
+        actions={(c) => (
+          <RowMenu
+            label={c.name}
+            actions={[
+              {
+                label: "Editar",
+                onSelect: () => {
+                  setError("");
+                  setEditing(c);
+                },
+              },
+              {
+                label: "Ver suscripciones",
+                onSelect: () =>
+                  window.location.assign(
+                    `/admin/subscriptions?client_id=${c.id}`,
+                  ),
+              },
+            ]}
+          />
+        )}
+        empty={{
+          title: "Todavía no hay clientes",
+          text: "Agrega el primero para poder crearle suscripciones.",
+          action: newButton,
+        }}
+      />
+      <ClientModal
+        open={creating || !!editing}
+        client={editing}
+        error={error}
+        onSubmit={save}
+        onClose={() => {
+          setCreating(false);
+          setEditing(undefined);
+        }}
+      />
+    </CollectionsTemplate>
   );
 }

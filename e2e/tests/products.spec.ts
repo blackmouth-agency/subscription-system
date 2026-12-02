@@ -1,16 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { createUser, signInAt } from "./helpers";
+import { addProduct, createUser, findRow, signInAt } from "./helpers";
 
 test("el admin crea un producto y lo ve en la lista", async ({ page }) => {
   await signInAt(page, await createUser(true), "/admin/products");
   const name = `Hosting ${crypto.randomUUID()}`;
+  await addProduct(page, name);
 
-  await page.getByLabel("Nombre", { exact: true }).fill(name);
-  await page.getByLabel("Descripción").fill("Plan mensual");
-  await page.getByLabel("Precio (COP)").fill("50000");
-  await page.getByRole("button", { name: "Crear producto" }).click();
-
-  const row = page.getByRole("row", { name: new RegExp(name) });
+  const row = await findRow(page, "productos", name);
   await expect(row).toBeVisible();
   await expect(row).toContainText("50.000");
 });
