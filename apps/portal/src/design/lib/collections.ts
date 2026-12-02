@@ -1,3 +1,4 @@
+import { today as bogotaToday } from "../../forms";
 import type { Collection, Filters, View } from "../types";
 
 export const noFilters: Filters = {
@@ -11,9 +12,8 @@ export const noFilters: Filters = {
 const pad = (n: number) => String(n).padStart(2, "0");
 
 // Mes en curso: primer y último día, como `YYYY-MM-DD`.
-export function currentMonthRange(now = new Date()) {
-  const y = now.getFullYear();
-  const m = now.getMonth() + 1;
+export function currentMonthRange(today = bogotaToday()) {
+  const [y, m] = today.split("-").map(Number);
   const last = new Date(y, m, 0).getDate();
   return { from: `${y}-${pad(m)}-01`, to: `${y}-${pad(m)}-${pad(last)}` };
 }

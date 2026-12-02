@@ -155,7 +155,10 @@ export default function PaymentsPage({ accessToken }: { accessToken: string }) {
 
   // La búsqueda espera a que se deje de escribir antes de pedir.
   useEffect(() => {
-    const timer = setTimeout(() => setSearch(query), searchDelay);
+    const timer = setTimeout(() => {
+      setSearch(query);
+      setPage(1);
+    }, searchDelay);
     return () => clearTimeout(timer);
   }, [query]);
 
@@ -321,7 +324,7 @@ export default function PaymentsPage({ accessToken }: { accessToken: string }) {
           query={query}
           applied={applied}
           onView={reset(setView)}
-          onQuery={reset(setQuery)}
+          onQuery={setQuery}
           onFilters={() => setFiltersOpen(true)}
         />
         {total === 0 ? (

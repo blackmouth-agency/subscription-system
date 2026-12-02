@@ -9,6 +9,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import Combobox from "../molecules/Combobox";
 import CoverageList from "../molecules/CoverageList";
 import FormField from "../molecules/FormField";
+import { today } from "../../forms";
 import { cx } from "../lib/cx";
 import { formatCop } from "../lib/format";
 import type { InstallmentStatus } from "../types";
@@ -44,8 +45,6 @@ const methods = [
   ["other", "Otro"],
 ];
 
-// `YYYY-MM-DD` de hoy en hora local.
-const today = () => new Date().toLocaleDateString("sv");
 
 type Values = {
   subscriptionId: string;

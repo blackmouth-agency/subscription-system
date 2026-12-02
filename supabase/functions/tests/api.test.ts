@@ -184,7 +184,10 @@ Deno.test("un admin crea suscripciones y las filtra por cliente", async () => {
     [row.price, row.status, row.commission, row.receiver, row.client.name],
     [45000, "pending", 0, "agency", "A"],
   );
-  assertEquals(row.cycle_date, new Date().toLocaleDateString("sv"));
+  assertEquals(
+    row.cycle_date,
+    new Date().toLocaleDateString("sv", { timeZone: "America/Bogota" }),
+  );
   await (await callSubscriptions(token, "POST", "", {
     client_id: other.id,
     product_id: product.id,

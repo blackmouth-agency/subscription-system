@@ -13,6 +13,7 @@ Este MVP es una herramienta de **administración comercial y de cobros**. No es 
 5. Permitir al cliente optar entre débito recurrente autorizado o pago manual por enlace, sujeto a las capacidades efectivamente disponibles en Wompi.
 6. Registrar socios comerciales, comisiones fijas y la persona o entidad que recibe el pago completo.
 7. Consultar cobros pagados, pendientes y vencidos, así como la distribución económica de cada pago.
+8. Que el cliente pague sin intervención de la agencia: registra una vez su medio de pago y el sistema cobra cada mensualidad cuando vence, o le ofrece un enlace de pago.
 
 ## 3. Principios de alcance
 
@@ -28,8 +29,8 @@ Este MVP es una herramienta de **administración comercial y de cobros**. No es 
 | Actor | Responsabilidad / alcance inicial |
 |---|---|
 | Administrador de Blackmouth | Registra clientes, productos, socios y suscripciones; configura condiciones; consulta cobros y estados. |
-| Cliente | Contrata por medio de la agencia; autoriza cobro recurrente o recibe enlace para pagar. No necesita un portal integral en el MVP. |
-| Socio comercial | Puede estar vinculado a suscripciones, recibir el pago íntegro o tener comisión; no accede al sistema. |
+| Cliente | Contrata por medio de la agencia. Entra a un portal mínimo (5.7) para ver lo que debe, registrar su medio de pago y pagar por enlace. No hay portal integral en el MVP. |
+| Socio comercial | Puede estar vinculado a suscripciones, recibir el pago íntegro o tener comisión; no accede al sistema. Si recibe el pago íntegro con cobro automático, aporta su propia cuenta de comercio en Wompi (MVP-PAG-16). |
 | Wompi | Proveedor de procesamiento de pagos seleccionado; las capacidades concretas de recurrencia y recepción por terceros quedan sujetas a validación. |
 
 ## 5. Funcionalidades incluidas
@@ -86,8 +87,20 @@ Este MVP es una herramienta de **administración comercial y de cobros**. No es 
 **MVP-PAG-08.** Detener la generación de nuevas mensualidades mientras el servicio esté suspendido; conservar las obligaciones previas.  
 **MVP-PAG-09.** Si se paga toda la deuda, permitir reactivar el servicio automáticamente, excepto ante bloqueo administrativo; el nuevo ciclo inicia en la fecha de reactivación.  
 **MVP-PAG-10.** Permitir registrar manualmente pagos externos con fecha, importe, medio y receptor; el comprobante es opcional.  
-**MVP-PAG-11.** Permitir el pago de mensualidades completas y anticipos de meses completos, pero no abonos parciales; cuando haya deuda acumulada, liquidar primero las mensualidades más antiguas.  
-**MVP-PAG-12.** Contemplar avisos mínimos al cliente para cobro, pago recibido y fallo/impago mediante correo y WhatsApp; la automatización, frecuencia y alcance de notificaciones más elaboradas se priorizarán después del flujo principal de cobro.
+**MVP-PAG-11.** Permitir el pago de mensualidades completas, pero no abonos parciales ni anticipos (ver sección 8); cuando haya deuda acumulada, liquidar primero las mensualidades más antiguas.  
+**MVP-PAG-12.** Enviar avisos mínimos al cliente: por correo, de forma automática, el cobro exitoso, el cobro fallido y el enlace de pago; por WhatsApp, un mensaje prellenado que envía el administrador. Las notificaciones más elaboradas se priorizarán después del flujo principal de cobro.  
+**MVP-PAG-13.** Cobrar automáticamente: desde la fecha de vencimiento, el sistema intenta el cargo de cada mensualidad pendiente de una suscripción con medio de pago autorizado. Wompi no programa cobros, así que el calendario y los reintentos son del sistema. Un intento rechazado deja la mensualidad en "fallido" y se reintenta según una política de número e intervalo de intentos; al agotarla, se avisa al cliente y a la agencia.  
+**MVP-PAG-14.** Confirmar los pagos de Wompi por webhook con la firma verificada, y conciliar periódicamente consultando las transacciones para recuperar los eventos no recibidos. Un mismo evento recibido varias veces se registra una sola vez.  
+**MVP-PAG-15.** Excluir el pago manual y el automático entre sí: no se intenta cobrar ni se mantiene vigente un enlace de una mensualidad ya pagada, y registrar un pago manual cancela los intentos y los enlaces pendientes de esas mensualidades.  
+**MVP-PAG-16.** Cobrar en la cuenta de comercio del receptor: cuando el receptor es un socio, el cobro automático y los enlaces usan la cuenta de comercio Wompi del socio. Sus llaves y secretos se guardan cifrados y nunca se muestran. Un socio sin cuenta de comercio solo puede ser receptor con pago manual. Un cambio de receptor invalida el medio de pago registrado y deja la suscripción en "requiere nueva autorización" hasta que el cliente lo registre de nuevo.
+
+### 5.7 Portal mínimo del cliente
+
+**MVP-POR-01.** El administrador vincula una o más cuentas de usuario a un **cliente**, no a una suscripción. El cliente entra sin contraseña, con un enlace o un código enviado a su correo.  
+**MVP-POR-02.** El cliente consulta solo sus propias suscripciones y sus mensualidades pendientes, vencidas y pagadas.  
+**MVP-POR-03.** El cliente registra, reemplaza y retira el medio de pago (tarjeta o Nequi) de cada suscripción, en la cuenta de comercio de su receptor. Los datos de la tarjeta nunca pasan por el sistema: el token se obtiene en el navegador.  
+**MVP-POR-04.** El cliente paga por enlace una mensualidad pendiente o vencida con los medios que no se pueden guardar (por ejemplo, PSE).  
+**MVP-POR-05.** El sistema guarda la evidencia de cada autorización: quién, cuándo, qué texto y versión aceptó (política de Wompi, tratamiento de datos personales y débito recurrente) y para qué suscripción y medio de pago.
 
 ### 5.6 Consulta administrativa mínima
 
@@ -133,6 +146,14 @@ Este MVP es una herramienta de **administración comercial y de cobros**. No es 
 4. Si suspende, no nacen nuevas mensualidades hasta la reactivación.
 5. Al saldarse toda la deuda, el servicio puede reactivarse, salvo bloqueo administrativo.
 
+### Flujo E. El cliente autoriza el cobro automático
+
+1. La agencia vincula al cliente una cuenta de usuario con su correo.
+2. El cliente entra con el enlace o el código que recibe en ese correo.
+3. Ve sus suscripciones y lo que debe.
+4. Registra su tarjeta o su Nequi en una suscripción y acepta las autorizaciones; con Nequi, además, aprueba la suscripción en su celular.
+5. Desde la siguiente fecha de vencimiento, el sistema cobra solo (Flujo C) y le avisa por correo el resultado.
+
 ## 7. Reglas de cálculo y ejemplos
 
 Para una mensualidad pagada:
@@ -151,8 +172,9 @@ Los importes son ejemplos, no precios reales acordados por Blackmouth. Los cálc
 
 ## 8. Fuera del MVP
 
-- Paneles analíticos y reportes financieros/comerciales detallados, proyecciones y exportaciones especializadas.
-- Portal integral del cliente y cualquier portal para socios comerciales.
+- Paneles analíticos y reportes financieros/comerciales detallados (por ejemplo, el total del mes), proyecciones y exportaciones especializadas.
+- Portal integral del cliente más allá del portal mínimo de 5.7 (reportes, historial detallado, próximos cobros) y cualquier portal para socios comerciales.
+- Anticipos y otras opciones de pago para el cliente, como adelantar mensualidades.
 - Paquetes de productos, descuentos por paquete, múltiples planes y categorías avanzadas.
 - Gestión de cobros extraordinarios independientes o asociados y sus planes de cuotas.
 - Gestión exhaustiva de devoluciones, cambios de plan complejos, cancelaciones con casos especiales y saldos a favor.
@@ -176,6 +198,11 @@ El MVP estará funcionalmente listo para evaluar su lanzamiento cuando se pueda 
 8. Las suscripciones independientes de un cliente se pueden consultar sin consolidar artificialmente sus pagos.
 9. Las condiciones de impago y la suspensión manual se respetan.
 10. El flujo real de cobro elegido queda validado con Wompi antes de comprometer su uso comercial.
+11. Un cliente con medio de pago registrado paga su mensualidad el día del vencimiento sin intervención de la agencia; si el cargo falla, se reintenta y la agencia lo ve.
+12. Una mensualidad nunca se cobra dos veces, aunque coincidan un pago manual, un enlace y un cargo automático, o Wompi repita un evento.
+13. Un cliente solo ve sus propias suscripciones y mensualidades.
+14. Cada autorización de cobro tiene su evidencia guardada.
+15. Una suscripción cuyo receptor es un socio con cuenta de comercio se cobra en esa cuenta.
 
 ## 10. Validaciones de negocio pendientes antes del lanzamiento
 
