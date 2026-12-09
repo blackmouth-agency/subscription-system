@@ -1,20 +1,18 @@
 import { expect, test } from "@playwright/test";
-import { createUser, signInAt } from "./helpers";
+import { addClient, createUser, findRow, rowAction, signInAt } from "./helpers";
 
 test("el admin crea un cliente, lo edita y ve el cambio", async ({ page }) => {
   await signInAt(page, await createUser(true), "/admin/clients");
   const name = `Acme ${crypto.randomUUID()}`;
+  await addClient(page, name, "Laura");
 
-  await page.getByLabel("Nombre o razón social").fill(name);
-  await page.getByLabel("Contacto").fill("Laura");
-  await page.getByRole("button", { name: "Crear cliente" }).click();
-
-  const row = page.getByRole("row", { name: new RegExp(name) });
+  const row = await findRow(page, "clientes", name);
   await expect(row).toContainText("Laura");
 
-  await row.getByRole("button", { name: "Editar" }).click();
-  await page.getByLabel("Teléfono / WhatsApp").fill("3001234567");
-  await page.getByRole("button", { name: "Guardar cliente" }).click();
+  await rowAction(page, row, "Editar");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Teléfono / WhatsApp").fill("3001234567");
+  await dialog.getByRole("button", { name: "Guardar cliente" }).click();
 
   await expect(row).toContainText("3001234567");
 });
