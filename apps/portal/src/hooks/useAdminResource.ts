@@ -29,13 +29,21 @@ export function useAdminResource<T extends Row, Body>(
   const { saveError } = messages;
 
   useEffect(() => {
+    let stale = false;
     api
       .get<T[]>(path)
       .then(({ data }) => {
+        if (stale) return;
         setRows(data);
         setStatus("ready");
       })
-      .catch(() => setStatus("error"));
+      // Un recargo fallido no tapa la lista que ya se cargó.
+      .catch(() => {
+        if (!stale) setStatus((s) => (s === "ready" ? s : "error"));
+      });
+    return () => {
+      stale = true;
+    };
   }, [api, path, version]);
 
   async function save(body: Body): Promise<boolean> {
