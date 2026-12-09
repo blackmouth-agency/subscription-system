@@ -40,7 +40,7 @@ Son las preguntas de mayor riesgo. Si la respuesta no es la que asume la especif
 - [ ] **Retenciones:** si el cliente es persona jurídica y aplica retención en la fuente o de ICA, el valor recibido será menor que el cobrado. ¿Se registra? ¿Quién asume la diferencia?
 - [ ] **Descuentos:** ¿son un valor fijo o un porcentaje? ¿Son permanentes o duran N mensualidades? ¿Puede haber más de uno por suscripción? (MVP-SUS-02)
 - [ ] **Costo de pasarela cuando recibe el socio** (MVP-PAG-06): Wompi descuenta la comisión de la cuenta del socio, pero la regla dice que ese costo lo asume la agencia. Entonces, ¿el socio le debe a la agencia `ingreso de la agencia − costo de pasarela`? ¿El sistema muestra ese saldo esperado aunque no concilie la transferencia?
-- [ ] **¿De dónde sale el costo transaccional?** (MVP-PAG-05): ¿se toma de la respuesta o el webhook de Wompi, se calcula con una tarifa configurada o se ingresa a mano? El texto dice "si se conoce".
+- [x] **¿De dónde sale el costo transaccional?** (MVP-PAG-05): ¿se toma de la respuesta o el webhook de Wompi, se calcula con una tarifa configurada o se ingresa a mano? El texto dice "si se conoce".
 - [ ] **Atribución negativa** (§7): si el descuento supera la parte de la agencia (por ejemplo, precio $45.000, comisión $15.000 y descuento $35.000), la agencia queda en −$5.000. ¿El sistema solo advierte o también bloquea la creación de la suscripción? ¿Ese saldo negativo se muestra como deuda de la agencia con el socio?
 - [ ] **Redondeo y unidades:** Wompi trabaja en centavos (`amount_in_cents`). ¿Todos los montos se guardan como enteros en centavos? ¿Cómo se redondea si en el futuro hay porcentajes?
 - [ ] **Cambio intencional del precio contratado:** el catálogo no altera contratos (MVP-CAT-04), pero ¿puede la agencia subir el precio de una suscripción existente (por ejemplo, ajuste anual por IPC)? ¿Desde cuándo aplica, desde el siguiente cobro no emitido? ¿Hay que avisar al cliente?
@@ -88,9 +88,9 @@ Hay dos máquinas de estados (cobro y suscripción) que no están definidas por 
 - [ ] **Sin abonos parciales** (MVP-PAG-11): un pago externo manual por un valor que no corresponde a mensualidades completas, ¿se rechaza o se registra como pendiente de aplicar? ¿Qué pasa con un saldo a favor? (Los saldos a favor están fuera del MVP, pero pueden ocurrir en la práctica.)
 - [ ] **Anticipos:** ¿se generan cobros por adelantado para los meses pagados? Si cambia el precio contratado durante el periodo anticipado, ¿se respeta lo pagado?
 - [ ] **Enlace de pago:** ¿uno por mensualidad o uno que cubre varias mensualidades vencidas? ¿Vence? Si se pagan los cobros más antiguos primero (MVP-PAG-11), ¿el enlace debe incluir todas las mensualidades pendientes?
-- [ ] **Webhooks perdidos:** si Wompi no notifica o el servidor está caído, ¿hay una consulta periódica de transacciones para conciliar? (Relacionado con MVP-PAG-04: no duplicar pagos.)
+- [x] **Webhooks perdidos:** si Wompi no notifica o el servidor está caído, ¿hay una consulta periódica de transacciones para conciliar? (Relacionado con MVP-PAG-04: no duplicar pagos.)
 - [ ] **Contracargos y reversiones de tarjeta:** las devoluciones están fuera del alcance, pero un contracargo puede llegar sin que la agencia lo inicie. ¿Qué estado toma el cobro? ¿Se revierte la comisión registrada?
-- [ ] **Pago manual registrado y pago por Wompi de la misma mensualidad:** ¿cuál prevalece? ¿Se bloquea el enlace cuando se registra un pago manual?
+- [x] **Pago manual registrado y pago por Wompi de la misma mensualidad:** ¿cuál prevalece? ¿Se bloquea el enlace cuando se registra un pago manual?
 
 ---
 
@@ -128,7 +128,7 @@ Hay dos máquinas de estados (cobro y suscripción) que no están definidas por 
 - [ ] **Tecnología y hospedaje:** ¿hay preferencias de lenguaje, framework o proveedor? ¿Cuál es el presupuesto mensual de infraestructura?
 - [ ] **Procesos programados:** los cobros recurrentes, la expiración de la gracia y la generación de mensualidades necesitan tareas programadas confiables. ¿Dónde se ejecutan y qué pasa si una ejecución falla?
 - [ ] **Respaldos:** es información financiera. ¿Con qué frecuencia se respalda y por cuánto tiempo se conserva?
-- [ ] **Ambientes:** ¿habrá un ambiente de pruebas con Wompi sandbox separado de producción?
+- [x] **Ambientes:** ¿habrá un ambiente de pruebas con Wompi sandbox separado de producción?
 - [ ] **Mantenimiento:** ¿quién opera y mantiene el sistema después del lanzamiento?
 
 ---
