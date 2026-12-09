@@ -455,8 +455,3 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/api/deno.json"
 entrypoint = "./functions/api/index.ts"
-
-[functions.wompi-spike]
-enabled = true
-verify_jwt = false
-entrypoint = "./functions/wompi-spike/index.ts"

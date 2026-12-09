@@ -125,7 +125,7 @@ Supuestos: los montos son enteros en COP y "vencida" no se guarda, se calcula co
 Desde la 15, el resultado de la historia 13 (`docs/wompi.md`) manda: mínimo $1.500 por cobro, `amount_in_cents` = COP × 100, el `sku` no llega en el webhook (se ata por `payment_link_id`), la fuente de pago es por cuenta y no hay split. Hasta la 22, todo cobra con la cuenta de comercio de la agencia.
 
 15. **Webhook de Wompi** ⚠ (costo de pasarela, `qa.md` §2): confirma pagos de Wompi en el sistema.
-   - Edge Function `wompi-webhook` (`verify_jwt = false`) que verifica la firma (`signature.ts` del spike, que se mueve aquí) y responde 200 solo si el evento quedó guardado; firma inválida 401, cuerpo malformado 400, sin secreto 500.
+   - Edge Function `wompi-webhook` (`verify_jwt = false`) que verifica la firma (`_shared/wompi-signature.ts`, del spike) y responde 200 solo si el evento quedó guardado; firma inválida 401, cuerpo malformado 400, sin secreto 500.
    - Tabla `wompi_events` (RLS y GRANTs explícitos; la escribe solo la función con la llave secreta): `transaction_id`, `status`, `payload`, `received_at`, con `unique (transaction_id, status)`: repetir un evento no hace nada.
    - RPC `plpgsql` que, con `APPROVED`, registra el pago de la mensualidad con la lógica de `register_payment` (`select … for update`), usando `transaction.id` como `Idempotency-Key`. `DECLINED` y `ERROR` marcan el intento como fallido sin pagar; `VOIDED` revierte según la regla que defina la historia. Mensualidad ya pagada: se guarda el evento y no se paga dos veces.
    - Cómo se halla la mensualidad: por `payment_link_id` (tabla de la historia 16) o por `reference` (débito, historia 20).
@@ -151,7 +151,7 @@ Desde la 15, el resultado de la historia 13 (`docs/wompi.md`) manda: mínimo $1.
    - Tabla `payment_sources` (suscripción, `wompi_source_id`, tipo, últimos 4, estado) y tabla de evidencia (quién, cuándo, texto y versión aceptados, suscripción y medio).
    - Reemplazar y retirar. Estado «requiere nueva autorización».
    - Fuera: PSE (no admite fuente), cobrar (20).
-20. **Débito recurrente** ⚠ (política de reintentos, `qa.md`) (`specs.md` PAG-13, PAG-15).
+20. **Débito recurrente** ⚠ (reintentos, `qa.md` §1) (`specs.md` PAG-13, PAG-15).
    - Job diario ⚠ que cobra cada mensualidad vencida con fuente autorizada: `POST /transactions` con `payment_source_id`, `recurrent`, `installments: 1`, `reference` = uuid del intento y firma de integridad. El resultado llega por el webhook (15).
    - Estado `fallido` y política configurable de intentos e intervalo. Al agotarla se avisa a cliente y agencia.
    - No cobra una mensualidad pagada ni con enlace pagado (exclusión con la 16). Registrar un pago manual cancela los intentos pendientes.

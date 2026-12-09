@@ -11,26 +11,38 @@ Cada pregunta indica el requisito relacionado (`MVP-XXX-NN`) para ubicarla en la
 
 Son las preguntas de mayor riesgo. Si la respuesta no es la que asume la especificación, cambia el modelo de datos y la integración.
 
-- [ ] **¿Cómo llega el dinero a la cuenta de un socio?** (MVP-SOC-05, §10)
+- [x] **¿Cómo llega el dinero a la cuenta de un socio?** (MVP-SOC-05, §10)
   Hasta donde sé, Wompi trabaja con una cuenta de comercio por titular y no reparte un pago entre varias cuentas (split). Si eso se confirma, para que un socio "reciba el pago completo" él necesitaría **su propia cuenta de comercio en Wompi**, y el sistema tendría que operar con sus llaves de API.
   - ¿Cada socio receptor tendrá su propia cuenta de comercio en Wompi?
   - ¿El sistema guardará las llaves privadas y los secretos de eventos de terceros? ¿Quién responde si se filtran?
   - Si un socio no tiene cuenta Wompi, ¿solo puede ser receptor con pagos manuales (MVP-PAG-10)?
 
-- [ ] **¿Qué es exactamente la "cuenta receptora"?** (MVP-SOC-01, MVP-SOC-08)
+  **Respuesta:** Wompi no reparte pagos (sin split) y la fuente de pago es de una sola cuenta (`docs/wompi.md` §5). Un socio receptor cobra con su propia cuenta y llaves, guardadas cifradas y nunca mostradas (historia 22); sin cuenta, solo con pago manual.
+
+- [x] **¿Qué es exactamente la "cuenta receptora"?** (MVP-SOC-01, MVP-SOC-08)
   ¿Es una cuenta bancaria (dato informativo) o una cuenta de comercio Wompi (dato operativo)? La especificación ya advierte que registrar una cuenta bancaria no basta para enrutar un cobro. Hay que decidir qué campo se guarda y para qué se usa.
 
-- [ ] **¿Cómo funciona la recurrencia?** (MVP-PAG-02)
+  **Respuesta:** `partners.receiving_account` es texto informativo. Para cobrar por Wompi se usa la cuenta de comercio del receptor: la de la agencia hasta la historia 22 y, desde ahí, la del socio con sus llaves.
+
+- [x] **¿Cómo funciona la recurrencia?** (MVP-PAG-02)
   Por lo que conozco, Wompi permite tokenizar un medio de pago (fuente de pago) y cobrarlo por API, pero no programa los cobros: el calendario, los reintentos y el control de duplicados los pone el sistema. Conviene verificarlo con Wompi.
   - ¿Qué medios admiten cobro recurrente (tarjeta, Nequi, otros)? ¿PSE queda solo para pago por enlace?
   - Si falla un cargo automático, ¿se reintenta? ¿Cuántas veces y con qué intervalo?
   - ¿Se envía enlace de pago como respaldo cuando falla el débito?
 
-- [ ] **¿Qué pasa con la autorización de débito si cambia el receptor?** (MVP-SOC-07, MVP-SOC-08)
+  **Respuesta:** Confirmado en sandbox (`docs/wompi.md` §3): Wompi guarda la fuente de pago y cobra por API, pero no programa nada; el calendario y los reintentos son nuestros. Admiten fuente tarjeta y Nequi; PSE solo paga por enlace. Los reintentos siguen abiertos en la pregunta siguiente.
+
+- [ ] **Reintentos del débito** (MVP-PAG-13): si falla un cargo automático, ¿cuántas veces y con qué intervalo se reintenta? ¿Se sigue intentando durante los días de gracia? ¿Se envía enlace de pago como respaldo? Bloquea la historia 20.
+
+- [x] **¿Qué pasa con la autorización de débito si cambia el receptor?** (MVP-SOC-07, MVP-SOC-08)
   Si el token pertenece a la cuenta de comercio de la agencia y el receptor pasa a ser un socio (o al revés), lo más probable es que el token no sirva en la otra cuenta y el cliente tenga que autorizar de nuevo. ¿Cómo se gestiona esa transición? ¿El cobro queda en estado "requiere nueva autorización"?
 
-- [ ] **¿Se hará una prueba técnica con Wompi antes de construir?**
+  **Respuesta:** La fuente de una cuenta no existe en otra (`docs/wompi.md` §5). Cambiar el receptor invalida el medio de pago y deja la suscripción en «requiere nueva autorización» (historias 19 y 22).
+
+- [x] **¿Se hará una prueba técnica con Wompi antes de construir?**
   El criterio de aceptación 10 exige validar el flujo con Wompi, pero sería mejor hacerlo **al principio** que al final: cuenta sandbox, un pago por enlace, un cargo recurrente con token, recepción de webhooks y un cobro hacia una segunda cuenta de comercio.
+
+  **Respuesta:** Sí, la historia 13, en sandbox. Resultado en `docs/wompi.md`.
 
 ---
 
@@ -40,9 +52,9 @@ Son las preguntas de mayor riesgo. Si la respuesta no es la que asume la especif
 - [ ] **Retenciones:** si el cliente es persona jurídica y aplica retención en la fuente o de ICA, el valor recibido será menor que el cobrado. ¿Se registra? ¿Quién asume la diferencia?
 - [ ] **Descuentos:** ¿son un valor fijo o un porcentaje? ¿Son permanentes o duran N mensualidades? ¿Puede haber más de uno por suscripción? (MVP-SUS-02)
 - [ ] **Costo de pasarela cuando recibe el socio** (MVP-PAG-06): Wompi descuenta la comisión de la cuenta del socio, pero la regla dice que ese costo lo asume la agencia. Entonces, ¿el socio le debe a la agencia `ingreso de la agencia − costo de pasarela`? ¿El sistema muestra ese saldo esperado aunque no concilie la transferencia?
-- [x] **¿De dónde sale el costo transaccional?** (MVP-PAG-05): ¿se toma de la respuesta o el webhook de Wompi, se calcula con una tarifa configurada o se ingresa a mano? El texto dice "si se conoce".
+- [x] **¿De dónde sale el costo transaccional?** (MVP-PAG-05): ¿se toma de la respuesta o el webhook de Wompi, se calcula con una tarifa configurada o se ingresa a mano? El texto dice "si se conoce". **Respuesta:** Wompi no lo trae ni en la transacción ni en el webhook (`docs/wompi.md` §7): se calcula con una tarifa configurada o se ingresa a mano. La historia 15 lo guarda nulo hasta decidirlo.
 - [ ] **Atribución negativa** (§7): si el descuento supera la parte de la agencia (por ejemplo, precio $45.000, comisión $15.000 y descuento $35.000), la agencia queda en −$5.000. ¿El sistema solo advierte o también bloquea la creación de la suscripción? ¿Ese saldo negativo se muestra como deuda de la agencia con el socio?
-- [ ] **Redondeo y unidades:** Wompi trabaja en centavos (`amount_in_cents`). ¿Todos los montos se guardan como enteros en centavos? ¿Cómo se redondea si en el futuro hay porcentajes?
+- [x] **Redondeo y unidades:** Wompi trabaja en centavos (`amount_in_cents`). ¿Todos los montos se guardan como enteros en centavos? ¿Cómo se redondea si en el futuro hay porcentajes? **Respuesta:** Se guardan pesos enteros; `amount_in_cents` = COP × 100 solo al hablar con Wompi. Mínimo por cobro: $1.500. En el MVP no hay porcentajes.
 - [ ] **Cambio intencional del precio contratado:** el catálogo no altera contratos (MVP-CAT-04), pero ¿puede la agencia subir el precio de una suscripción existente (por ejemplo, ajuste anual por IPC)? ¿Desde cuándo aplica, desde el siguiente cobro no emitido? ¿Hay que avisar al cliente?
 
 ---
@@ -72,10 +84,10 @@ Son las preguntas de mayor riesgo. Si la respuesta no es la que asume la especif
 
 Hay dos máquinas de estados (cobro y suscripción) que no están definidas por completo.
 
-- [x] **Estados de cobro** (MVP-PAG-03): ¿cuál es la diferencia exacta entre *pendiente*, *vencido* y *fallido*? Propuesta para validar: `pendiente` (emitido, dentro del plazo) → `vencido` (pasaron los días de gracia) y `fallido` (Wompi rechazó un intento, pero el cobro sigue abierto). ¿Hace falta un estado `anulado` para los cobros de una suscripción cancelada? **Respuesta:** `pendiente` → `vencido` se calcula. `anulado` no se guarda: se muestra `voided` en una cancelada. `fallido` queda para la historia 14 (Wompi).
+- [x] **Estados de cobro** (MVP-PAG-03): ¿cuál es la diferencia exacta entre *pendiente*, *vencido* y *fallido*? Propuesta para validar: `pendiente` (emitido, dentro del plazo) → `vencido` (pasaron los días de gracia) y `fallido` (Wompi rechazó un intento, pero el cobro sigue abierto). ¿Hace falta un estado `anulado` para los cobros de una suscripción cancelada? **Respuesta:** `pendiente` → `vencido` se calcula. `anulado` no se guarda: se muestra `voided` en una cancelada. `fallido` queda para la historia 20 (débito recurrente).
 - [x] **¿Qué activa una suscripción "pendiente de activación"?** (MVP-SUS-07) ¿El primer pago, una acción del administrador o la entrega del producto? **Respuesta:** El primer pago.
 - [ ] **Suspensión manual frente a bloqueo administrativo** (MVP-PAG-09): ¿son dos cosas diferentes? Si el administrador suspende por impago y el cliente paga, se reactiva sola; si la "bloquea", no. ¿Hace falta un indicador aparte de "no reactivar automáticamente"?
-- [x] **Días de gracia:** ¿se cuentan desde la fecha de vencimiento o desde el primer intento fallido? ¿Durante la gracia se sigue intentando el débito? **Respuesta:** 3 días fijos desde el vencimiento. El débito durante la gracia se decide con la historia 14.
+- [x] **Días de gracia:** ¿se cuentan desde la fecha de vencimiento o desde el primer intento fallido? ¿Durante la gracia se sigue intentando el débito? **Respuesta:** 3 días fijos desde el vencimiento. El débito durante la gracia queda en «Reintentos del débito» (§1).
 - [ ] **Pago que llega a una suscripción cancelada o suspendida** (por ejemplo, el cliente paga un enlace viejo): ¿se acepta, se marca para revisión o se reembolsa?
 - [x] **Cancelación:** ¿es inmediata o al final del periodo pagado? ¿Las deudas pendientes siguen siendo cobrables? ¿Se elimina el token de débito? **Respuesta:** Al final del periodo; es prepago, no hay deuda.
 - [x] **Intereses de mora o recargos:** ¿no existen? Conviene dejarlo escrito. **Respuesta:** No existen.
@@ -87,10 +99,10 @@ Hay dos máquinas de estados (cobro y suscripción) que no están definidas por 
 
 - [ ] **Sin abonos parciales** (MVP-PAG-11): un pago externo manual por un valor que no corresponde a mensualidades completas, ¿se rechaza o se registra como pendiente de aplicar? ¿Qué pasa con un saldo a favor? (Los saldos a favor están fuera del MVP, pero pueden ocurrir en la práctica.)
 - [ ] **Anticipos:** ¿se generan cobros por adelantado para los meses pagados? Si cambia el precio contratado durante el periodo anticipado, ¿se respeta lo pagado?
-- [ ] **Enlace de pago:** ¿uno por mensualidad o uno que cubre varias mensualidades vencidas? ¿Vence? Si se pagan los cobros más antiguos primero (MVP-PAG-11), ¿el enlace debe incluir todas las mensualidades pendientes?
-- [x] **Webhooks perdidos:** si Wompi no notifica o el servidor está caído, ¿hay una consulta periódica de transacciones para conciliar? (Relacionado con MVP-PAG-04: no duplicar pagos.)
+- [x] **Enlace de pago:** ¿uno por mensualidad o uno que cubre varias mensualidades vencidas? ¿Vence? Si se pagan los cobros más antiguos primero (MVP-PAG-11), ¿el enlace debe incluir todas las mensualidades pendientes? **Respuesta:** Uno por mensualidad, de un solo uso y con monto fijo; `expires_at` es opcional. Se ata por `payment_link_id`, porque el `sku` no llega en el webhook (historia 16).
+- [x] **Webhooks perdidos:** si Wompi no notifica o el servidor está caído, ¿hay una consulta periódica de transacciones para conciliar? (Relacionado con MVP-PAG-04: no duplicar pagos.) **Respuesta:** Sí: `GET /transactions` por `reference` o por rango de fechas, y cada transacción pasa por la misma RPC del webhook (historia 17).
 - [ ] **Contracargos y reversiones de tarjeta:** las devoluciones están fuera del alcance, pero un contracargo puede llegar sin que la agencia lo inicie. ¿Qué estado toma el cobro? ¿Se revierte la comisión registrada?
-- [x] **Pago manual registrado y pago por Wompi de la misma mensualidad:** ¿cuál prevalece? ¿Se bloquea el enlace cuando se registra un pago manual?
+- [x] **Pago manual registrado y pago por Wompi de la misma mensualidad:** ¿cuál prevalece? ¿Se bloquea el enlace cuando se registra un pago manual? **Respuesta:** Prevalece el primero que se registra. Un pago manual desactiva los enlaces vivos (`PATCH /payment_links/<id>`) y cancela los débitos pendientes; un evento de Wompi sobre una mensualidad ya pagada se guarda sin pagar dos veces (historias 15, 16 y 20).
 
 ---
 

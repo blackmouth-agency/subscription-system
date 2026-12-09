@@ -2,7 +2,7 @@ import { assert, assertEquals } from "@std/assert";
 import {
   verifyWompiEvent,
   wompiChecksum,
-} from "../wompi-spike/signature.ts";
+} from "../_shared/wompi-signature.ts";
 
 const event = {
   data: { transaction: { id: "1234-1610641025-49201", status: "APPROVED",
