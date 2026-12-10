@@ -1,6 +1,6 @@
 # Stack tecnológico
 
-Decisión final del stack para el MVP de `specs.md` y `stories.md`. Versiones consultadas en el registro de npm el 2026-11-19.
+Decisión final del stack para el MVP de `specs.md`, `stories.md` y `pending-stories.md`. Versiones consultadas en el registro de npm el 2026-11-19.
 
 Principio: el MVP es una herramienta administrativa con pocos usuarios y casi toda su lógica es sobre datos y dinero, así que la lógica vive en Postgres y el frontend solo muestra y envía datos.
 
