@@ -127,8 +127,8 @@ Supuestos: los montos son enteros en COP y "vencida" no se guarda, se calcula co
      ```
      Hola Ana, te escribimos de BlackMouth.
      Tienes pendiente el pago de Hosting básico:
-     • Vence 15 ene. 2027: $45.000 (vencida)
-     • Vence 15 feb. 2027: $45.000
+     • Vence 15 ene 2027: $45.000 (vencida)
+     • Vence 15 feb 2027: $45.000
      Total: $90.000.
      Si ya pagaste, por favor ignora este mensaje. ¡Gracias!
      ```

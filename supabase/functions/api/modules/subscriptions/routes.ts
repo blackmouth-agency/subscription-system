@@ -43,4 +43,10 @@ export const subscriptions = crudRoutes(service, {
   zValidator("json", createPayment),
   service.authorizeAndPay,
   ...service.paymentFactory.createHandlers((c) => c.json(c.var.payment, 201)),
+).get(
+  "/:id/reminder",
+  zValidator("header", authHeaders),
+  zValidator("param", idParam),
+  service.authorizeAndBuildReminder,
+  ...service.reminderFactory.createHandlers((c) => c.json(c.var.reminder)),
 );

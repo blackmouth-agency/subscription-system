@@ -674,6 +674,152 @@ Deno.test("suscripciones: registra pagos manuales de las mensualidades más anti
   assertEquals((await forbidden.json()).message, "Sin acceso");
 });
 
+Deno.test("suscripciones: arma el aviso de cobro por WhatsApp", async () => {
+  const token = await signInNewUser(true);
+  const client = await (await callClients(token, "POST", "", {
+    name: "Acme",
+    contact_name: "Ana",
+    phone: "300 123 4567",
+  })).json();
+  const product = await (await callProducts(token, "POST", "", {
+    name: "Hosting",
+    price: 45000,
+  })).json();
+  const create = async () =>
+    (await (await callSubscriptions(token, "POST", "", {
+      client_id: client.id,
+      product_id: product.id,
+      price: 45000,
+    })).json()).id as string;
+  const remind = (id: string, auth = token) =>
+    callSubscriptions(auth, "GET", `/${id}/reminder`);
+  const ok = async (id: string) => {
+    const res = await remind(id);
+    assertEquals(res.status, 200);
+    return await res.json() as { phone: string; message: string; url: string };
+  };
+  const error = async (id: string, status: number, message: string) => {
+    const res = await remind(id);
+    assertEquals(res.status, status);
+    assertEquals((await res.json()).message, message);
+  };
+  const today = bogotaToday();
+  const [y, m, d] = today.split("-").map(Number);
+  const month = "ene feb mar abr may jun jul ago sep oct nov dic".split(" ");
+  const todayText = `${d} ${month[m - 1]} ${y}`;
+
+  const id = await create();
+  const pendingId = await create();
+  const longId = await create();
+  const emptyId = await create();
+  const cancelledId = await create();
+  const { default: postgres } = await import("postgres");
+  const sql = postgres(Deno.env.get("DB_URL")!);
+  await sql`insert into public.installments (subscription_id, due_date, amount, status) values
+    (${id}, '2026-01-10', 45000, 'to_activate'),
+    (${id}, '2026-02-10', 45000, 'to_activate'),
+    (${id}, ${today}, 45000, 'to_activate'),
+    (${pendingId}, '2026-03-05', 45000, 'to_activate'),
+    (${cancelledId}, '2026-01-10', 45000, 'pending')`;
+  for (let i = 0; i < 14; i++) {
+    const due = `${2025 + Math.floor(i / 12)}-${
+      String(i % 12 + 1).padStart(2, "0")
+    }-10`;
+    await sql`insert into public.installments (subscription_id, due_date, amount, status)
+      values (${longId}, ${due}, 45000, 'to_activate')`;
+  }
+  await sql`update public.subscriptions set status = 'cancelled' where id = ${cancelledId}`;
+  await sql.end();
+
+  // Pagar la primera activa la suscripción: la pagada no entra al aviso.
+  const paid = await fetch(`${apiRoot}/subscriptions/${id}/payments`, {
+    method: "POST",
+    headers: {
+      apikey: publishableKey,
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      "idempotency-key": crypto.randomUUID(),
+    },
+    body: JSON.stringify({ amount: 45000, paid_at: today, method: "cash" }),
+  });
+  assertEquals(paid.status, 201);
+  await paid.body?.cancel();
+
+  const reminder = await ok(id);
+  assertEquals(reminder.phone, "573001234567");
+  assertEquals(
+    reminder.message,
+    [
+      "Hola Ana, te escribimos de BlackMouth.",
+      "Tienes pendiente el pago de Hosting:",
+      "• Vence 10 feb 2026: $45.000 (vencida)",
+      `• Vence ${todayText}: $45.000`,
+      "Total: $90.000.",
+      "Si ya pagaste, por favor ignora este mensaje. ¡Gracias!",
+    ].join("\n"),
+  );
+  assertEquals(
+    reminder.url,
+    `https://wa.me/573001234567?text=${encodeURIComponent(reminder.message)}`,
+  );
+
+  // Una pendiente (sin activar) también se avisa: "por activar" es deuda.
+  const pending = await ok(pendingId);
+  assertEquals(pending.message.includes("• Vence 5 mar 2026: $45.000\n"), true);
+
+  // Más de 12: las 12 más antiguas, "y N más" y el total completo.
+  const lines = (await ok(longId)).message.split("\n");
+  assertEquals(lines.filter((l) => l.startsWith("• Vence")).length, 12);
+  assertEquals(lines[2], "• Vence 10 ene 2025: $45.000");
+  assertEquals(lines[14], "• y 2 más");
+  assertEquals(lines[15], "Total: $630.000.");
+
+  // Teléfonos: celular colombiano, con 57, con + (extranjero) e inválidos.
+  for (
+    const [phone, expected] of [
+      ["+57 300 123 4567", "573001234567"],
+      ["573001234567", "573001234567"],
+      ["+1 (415) 555-0100", "14155550100"],
+      ["", null],
+      ["601 2345", null],
+      ["12345678901", null],
+    ] as const
+  ) {
+    await callClients(token, "PATCH", `/${client.id}`, { phone })
+      .then((r) => r.body?.cancel());
+    if (expected) {
+      assertEquals((await ok(id)).phone, expected, phone);
+    } else {
+      await error(
+        id,
+        422,
+        "El cliente no tiene un teléfono válido para WhatsApp",
+      );
+    }
+  }
+
+  // Sin contacto, saluda por el nombre del cliente.
+  await callClients(token, "PATCH", `/${client.id}`, {
+    contact_name: "",
+    phone: "3001234567",
+  }).then((r) => r.body?.cancel());
+  assertEquals(
+    (await ok(id)).message.startsWith("Hola Acme, te escribimos"),
+    true,
+  );
+
+  await error(cancelledId, 409, "La suscripción está cancelada");
+  await error(emptyId, 409, "No hay mensualidades por pagar");
+  await error(crypto.randomUUID(), 404, "Suscripción no encontrada");
+  const bad = await remind("no-uuid");
+  assertEquals(bad.status, 400);
+  await bad.body?.cancel();
+
+  const forbidden = await remind(id, await signInNewUser(false));
+  assertEquals(forbidden.status, 403);
+  assertEquals((await forbidden.json()).message, "Sin acceso");
+});
+
 const resources = [
   ["products", callProducts, { name: "x", price: 1000 }, undefined],
   ["clients", callClients, { name: "x" }, { name: "x" }],

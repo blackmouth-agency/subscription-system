@@ -8,7 +8,9 @@ import { Button } from "@/components/ui/button";
 import { formatCop, formatDate } from "../design/lib/format";
 import { uuid } from "../design/lib/uuid";
 import Link from "../design/atoms/Link";
+import ActionAlert from "../design/molecules/ActionAlert";
 import RowMenu, { type RowAction } from "../design/molecules/RowMenu";
+import ClientModal from "../design/organisms/ClientModal";
 import HistoryModal from "../design/organisms/HistoryModal";
 import InstallmentsModal, {
   type NewPayment,
@@ -19,6 +21,7 @@ import SubscriptionModal, {
 } from "../design/organisms/SubscriptionModal";
 import CollectionsTemplate from "../design/templates/CollectionsTemplate";
 import { useAdminResource } from "../hooks/useAdminResource";
+import { useWhatsAppReminder } from "../hooks/useWhatsAppReminder";
 import type {
   Client,
   HistoryEntry,
@@ -104,6 +107,7 @@ export default function SubscriptionsPage({
     accessToken,
     { saveError: "" },
   );
+  const reminder = useWhatsAppReminder(api);
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState("");
   const [history, setHistory] = useState<HistoryEntry[]>();
@@ -186,6 +190,17 @@ export default function SubscriptionsPage({
           showInstallments(s);
         },
       },
+      ...(s.status === "cancelled"
+        ? []
+        : [
+            {
+              label: "Avisar por WhatsApp",
+              onSelect: () => {
+                setNotice("");
+                reminder.remind(s.id, s.client_id);
+              },
+            },
+          ]),
       ...transitions[s.status].map(([next, label]) => ({
         label,
         danger: next === "cancelled",
@@ -218,6 +233,8 @@ export default function SubscriptionsPage({
       notice={
         notice ? (
           <Alert variant="destructive">{notice}</Alert>
+        ) : reminder.notice ? (
+          <ActionAlert {...reminder.notice} />
         ) : clientId ? (
           <Alert>
             Suscripciones de {filtered ?? "un cliente"}.{" "}
@@ -318,6 +335,13 @@ export default function SubscriptionsPage({
         paymentError={paymentError}
         onPay={pay}
         onClose={() => setInstallments(undefined)}
+      />
+      <ClientModal
+        open={reminder.client !== undefined}
+        client={reminder.client}
+        error={reminder.clientError}
+        onSubmit={reminder.saveClient}
+        onClose={reminder.closeClient}
       />
     </CollectionsTemplate>
   );

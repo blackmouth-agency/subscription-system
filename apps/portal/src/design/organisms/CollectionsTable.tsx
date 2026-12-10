@@ -1,4 +1,5 @@
 import { CircleCheck, Clock, TriangleAlert } from "lucide-react";
+import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -44,6 +45,8 @@ function Strip({ row }: { row: Collection }) {
   );
 }
 
+const productText = "block text-minimo text-muted-foreground";
+
 function Dates({ row }: { row: Collection }) {
   return (
     <>
@@ -59,14 +62,17 @@ function Dates({ row }: { row: Collection }) {
 
 // Tabla de cobros. En un contenedor de 600 px o menos cada fila es una
 // tarjeta con su etiqueta por dato. `loading` dibuja 6 filas de huesos.
+// `actions` (p. ej. un menú «⋯») va al final, sin cabecera visible.
 export default function CollectionsTable({
   rows,
   loading,
   clientHref,
+  actions,
 }: {
   rows: Collection[];
   loading?: boolean;
   clientHref: (row: Collection) => string;
+  actions?: (row: Collection) => ReactNode;
 }) {
   const items = loading
     ? Array.from({ length: 6 }, (_, i) => ({ id: `s${i}` }) as Collection)
@@ -81,6 +87,11 @@ export default function CollectionsTable({
             <TableHead scope="col">Vence</TableHead>
             <TableHead scope="col">Monto</TableHead>
             <TableHead scope="col">Estado</TableHead>
+            {actions && (
+              <TableHead scope="col" className="w-14">
+                <span className="sr-only">Acciones</span>
+              </TableHead>
+            )}
           </TableRow>
         </TableHeader>
         <TableBody className="[&_tr]:h-(--row-h)">
@@ -99,6 +110,7 @@ export default function CollectionsTable({
                 <TableCell>
                   <Skeleton className="w-20" />
                 </TableCell>
+                {actions && <TableCell />}
               </TableRow>
             ) : (
               <TableRow key={r.id}>
@@ -121,6 +133,9 @@ export default function CollectionsTable({
                     {statusLabels[r.status]}
                   </Badge>
                 </TableCell>
+                {actions && (
+                  <TableCell className="text-right">{actions(r)}</TableCell>
+                )}
               </TableRow>
             ),
           )}
@@ -143,16 +158,17 @@ export default function CollectionsTable({
               <>
                 <Strip row={r} />
                 <div className="grid gap-4 p-4">
-                  <div>
-                    <Link
-                      href={clientHref(r)}
-                      className="font-semibold no-underline!"
-                    >
-                      {r.client}
-                    </Link>
-                    <small className="block text-minimo text-muted-foreground">
-                      {r.product}
-                    </small>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <Link
+                        href={clientHref(r)}
+                        className="font-semibold no-underline!"
+                      >
+                        {r.client}
+                      </Link>
+                      <small className={productText}>{r.product}</small>
+                    </div>
+                    {actions?.(r)}
                   </div>
                   <div className="flex items-baseline justify-between gap-3">
                     <span className="num text-2xl font-semibold">

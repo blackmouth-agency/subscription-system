@@ -3,12 +3,17 @@ import { createUser, signInAt } from "./helpers";
 import pg from "pg";
 
 // Sin API de escritura para los datos: se siembran por la conexión directa.
-async function seed(client: string, product: string, due: string) {
+async function seed(
+  client: string,
+  product: string,
+  due: string,
+  phone = "",
+) {
   const db = new pg.Client({ connectionString: process.env.DB_URL });
   await db.connect();
   const { rows: [c] } = await db.query(
-    "insert into public.clients (name) values ($1) returning id",
-    [client],
+    "insert into public.clients (name, phone) values ($1, $2) returning id",
+    [client, phone],
   );
   const { rows: [p] } = await db.query(
     "insert into public.products (name, price) values ($1, 50000) returning id",
@@ -89,6 +94,63 @@ test("el admin ve los cobros, filtra, busca y registra un pago", async ({
   await expect(page.getByText("Registramos el pago.")).toBeVisible();
   await expect(page.getByRole("row", { name: new RegExp(a) }))
     .toContainText("Pagada");
+});
+
+test("el admin avisa por WhatsApp desde la lista y el mapa", async ({
+  page,
+  context,
+}) => {
+  const a = `Acme ${crypto.randomUUID()}`;
+  const b = `Beta ${crypto.randomUUID()}`;
+  const product = `Hosting ${crypto.randomUUID()}`;
+  // Este mes: siempre dentro de los 12 meses del mapa.
+  const due = `${new Date().toISOString().slice(0, 7)}-01`;
+  await seed(a, product, due, "300 123 4567");
+  await seed(b, `Web ${crypto.randomUUID()}`, due);
+  // Sin salir a internet: wa.me responde una página vacía.
+  await context.route("https://wa.me/**", (r) => r.fulfill({ body: "" }));
+  await signInAt(page, await createUser(true), "/admin/payments");
+  await page.getByRole("button", { name: /^Filtros/ }).click();
+  await page.getByRole("button", { name: "Quitar filtros" }).click();
+  await page.keyboard.press("Escape");
+  const search = page.getByLabel("Buscar clientes");
+
+  // Abre una pestaña wa.me con el número y el aviso ya escrito.
+  const remind = async (client: string) => {
+    await page.getByRole("button", { name: `Acciones de ${client}` })
+      .click();
+    await page.getByRole("menuitem", { name: "Avisar por WhatsApp" }).click();
+  };
+  const expectTab = async (client: string) => {
+    const tab = context.waitForEvent("page");
+    await remind(client);
+    const opened = await tab;
+    await opened.waitForURL(/^https:\/\/wa\.me\/573001234567\?text=/);
+    const text = decodeURIComponent(new URL(opened.url()).search);
+    expect(text).toContain(product);
+    expect(text).toContain("Total: $50.000.");
+    await opened.close();
+  };
+
+  await search.fill(a);
+  await expectTab(`${a} · ${product}`);
+
+  await page.getByRole("button", { name: "Vista" }).click();
+  await page.getByRole("menuitemradio", { name: "Mapa" }).click();
+  await expectTab(`${a} · ${product}`);
+
+  // Sin teléfono: error y «Editar cliente» para arreglarlo ahí mismo.
+  await search.fill(b);
+  await page.getByRole("button", { name: /^Acciones de Beta/ }).click();
+  await page.getByRole("menuitem", { name: "Avisar por WhatsApp" }).click();
+  await expect(
+    page.getByText("El cliente no tiene un teléfono válido para WhatsApp"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Editar cliente" }).click();
+  const dialog = page.getByRole("dialog", { name: "Editar cliente" });
+  await dialog.getByLabel("Teléfono / WhatsApp").fill("3001234567");
+  await dialog.getByRole("button", { name: "Guardar cliente" }).click();
+  await expect(page.getByText("Guardamos el cliente.")).toBeVisible();
 });
 
 test("una cuenta sin el rol ve sin acceso en cobros", async ({ page }) => {

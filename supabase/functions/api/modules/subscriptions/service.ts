@@ -148,8 +148,120 @@ const authorizeAndPay = paymentFactory.createMiddleware(async (c, next) => {
   await next();
 });
 
+type Unpaid = { due_date: string; amount: number; display_status: string };
+
+// Celular colombiano de 10 dígitos (empieza por 3) -> `57…`; `57` + 10
+// dígitos o un número con `+` (extranjero) se usan tal cual.
+function whatsAppPhone(raw: string): string | null {
+  const digits = raw.replace(/\D/g, "");
+  if (raw.trim().startsWith("+")) {
+    return digits.length >= 8 && digits.length <= 15 ? digits : null;
+  }
+  if (digits.length === 10 && digits.startsWith("3")) return `57${digits}`;
+  if (digits.length === 12 && digits.startsWith("57")) return digits;
+  return null;
+}
+
+const months = "ene feb mar abr may jun jul ago sep oct nov dic".split(" ");
+const formatDate = (iso: string) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${d} ${months[m - 1]} ${y}`;
+};
+const formatCop = (amount: number) => `$${amount.toLocaleString("es-CO")}`;
+const maxLines = 12;
+
+// Aviso de cobro (texto que lee el cliente): toda la deuda, la más antigua
+// primero, con el total completo aunque se corte la lista.
+function reminderMessage(
+  name: string,
+  product: string,
+  unpaid: Unpaid[],
+): string {
+  const lines = unpaid.slice(0, maxLines).map((i) =>
+    `• Vence ${formatDate(i.due_date)}: ${formatCop(i.amount)}` +
+    (i.display_status === "overdue" ? " (vencida)" : "")
+  );
+  if (unpaid.length > maxLines) {
+    lines.push(`• y ${unpaid.length - maxLines} más`);
+  }
+  const total = unpaid.reduce((sum, i) => sum + i.amount, 0);
+  return [
+    `Hola ${name}, te escribimos de BlackMouth.`,
+    `Tienes pendiente el pago de ${product}:`,
+    ...lines,
+    `Total: ${formatCop(total)}.`,
+    "Si ya pagaste, por favor ignora este mensaje. ¡Gracias!",
+  ].join("\n");
+}
+
+type Reminder = { phone: string; message: string; url: string };
+
+const reminderFactory = createFactory<{ Variables: { reminder: Reminder } }>();
+
+// Solo lee (RLS con el JWT): la suscripción, su cliente y producto, y las
+// mensualidades con el estado visible que calcula la base (gracia).
+const authorizeAndBuildReminder = reminderFactory.createMiddleware(
+  async (c, next) => {
+    const { authorization, apikey } = c.req.valid("header" as never);
+    const { id } = c.req.valid("param" as never);
+    const db = await adminDb(authorization, apikey);
+    const { data: subs, error } = await db.from("subscriptions")
+      .select(
+        "status, client:clients(name, contact_name, phone), " +
+          "product:products(name)",
+      )
+      .eq("id", id);
+    if (error) throw new HTTPException(500, { message: "Error interno." });
+    const sub = subs[0] as unknown as {
+      status: string;
+      client: { name: string; contact_name: string; phone: string };
+      product: { name: string };
+    } | undefined;
+    if (!sub) {
+      throw new HTTPException(404, { message: "Suscripción no encontrada" });
+    }
+    if (sub.status === "cancelled") {
+      throw new HTTPException(409, {
+        message: "La suscripción está cancelada",
+      });
+    }
+    const { data, error: e2 } = await db.rpc(
+      "list_subscription_installments",
+      { p_subscription_id: id },
+    );
+    if (e2) throw new HTTPException(500, { message: "Error interno." });
+    const unpaid = (data as Unpaid[]).filter((i) =>
+      i.display_status !== "paid"
+    );
+    if (unpaid.length === 0) {
+      throw new HTTPException(409, {
+        message: "No hay mensualidades por pagar",
+      });
+    }
+    const phone = whatsAppPhone(sub.client.phone);
+    if (!phone) {
+      throw new HTTPException(422, {
+        message: "El cliente no tiene un teléfono válido para WhatsApp",
+      });
+    }
+    const message = reminderMessage(
+      sub.client.contact_name.trim() || sub.client.name,
+      sub.product.name,
+      unpaid,
+    );
+    c.set("reminder", {
+      phone,
+      message,
+      url: `https://wa.me/${phone}?text=${encodeURIComponent(message)}`,
+    });
+    await next();
+  },
+);
+
 export const service = {
   ...crud,
+  authorizeAndBuildReminder,
+  reminderFactory,
   authorizeAndPay,
   paymentFactory,
   authorizeAndListInstallments,
