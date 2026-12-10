@@ -45,7 +45,6 @@ const methods = [
   ["other", "Otro"],
 ];
 
-
 type Values = {
   subscriptionId: string;
   paidAt: string;
