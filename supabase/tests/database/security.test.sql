@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(29);
+select plan(37);
 
 select is_empty(
   $$ select c.relname::text
@@ -29,6 +29,24 @@ select table_privs_are('public', 'admins', 'authenticated', array['SELECT'],
   'authenticated solo puede leer admins');
 select table_privs_are('public', 'admins', 'service_role', array[]::text[],
   'service_role no tiene permisos sobre admins');
+
+select table_privs_are('public', 'managers', 'anon', array[]::text[],
+  'anon no tiene permisos sobre managers');
+select table_privs_are('public', 'managers', 'authenticated', array['SELECT'],
+  'authenticated solo puede leer managers');
+select table_privs_are('public', 'managers', 'service_role', array[]::text[],
+  'service_role no tiene permisos sobre managers');
+
+select table_privs_are('public', 'charges', 'anon', array[]::text[],
+  'anon no tiene permisos sobre charges');
+select table_privs_are('public', 'charges', 'authenticated', array['SELECT'],
+  'authenticated solo lee charges a nivel de tabla');
+select table_privs_are('public', 'charges', 'service_role', array[]::text[],
+  'service_role no tiene permisos sobre charges');
+select column_privs_are('public', 'charges', 'amount', 'authenticated',
+  array['INSERT', 'SELECT'], 'authenticated crea charges con los datos del pedido');
+select column_privs_are('public', 'charges', 'status', 'authenticated',
+  array['SELECT'], 'authenticated no fija el estado de un charge');
 
 select table_privs_are('public', 'products', 'anon', array[]::text[],
   'anon no tiene permisos sobre products');

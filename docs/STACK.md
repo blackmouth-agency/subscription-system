@@ -36,7 +36,7 @@ Principio: el MVP es una herramienta administrativa con pocos usuarios y casi to
 |---|---|---|
 | Postgres | 17 | En uso |
 | Supabase Auth | — | En uso: login, registro y recuperación de clave |
-| RLS + GRANTs explícitos (`auto_expose_new_tables = false`) | — | En uso; `is_admin()` controla todo lo nuevo (historia 1) |
+| RLS + GRANTs explícitos (`auto_expose_new_tables = false`) | — | En uso; `is_admin()` controla todo lo nuevo (historia 1); `is_manager()` solo los cobros únicos (LACRE-4) |
 | Migraciones SQL (`supabase/migrations`) | — | En uso |
 | Edge Functions en Deno | 2.x | En uso: `verify-access`, `delete-account` |
 | Hono | 4.13.19 | Función `api` con módulos por dominio; se agrega con la historia 2 |

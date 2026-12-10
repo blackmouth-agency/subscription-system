@@ -22,3 +22,29 @@ insert into auth.identities (
 
 insert into public.admins (user_id)
 values ('a0000000-0000-0000-0000-000000000001');
+
+-- Solo local: usuario de servicio Lacre-Manager (rol Manager, no admin). En la
+-- nube se crea con docs/lacre.md.
+insert into auth.users (
+  instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+  confirmation_token, recovery_token, email_change, email_change_token_new
+) values (
+  '00000000-0000-0000-0000-000000000000',
+  'a0000000-0000-0000-0000-000000000002', 'authenticated', 'authenticated',
+  'lacre-manager@gmail.com', crypt('manager123', gen_salt('bf')), now(),
+  '{"provider": "email", "providers": ["email"]}', '{}', now(), now(),
+  '', '', '', ''
+);
+
+insert into auth.identities (
+  id, user_id, provider_id, provider, identity_data, created_at, updated_at
+) values (
+  gen_random_uuid(), 'a0000000-0000-0000-0000-000000000002',
+  'a0000000-0000-0000-0000-000000000002', 'email',
+  '{"sub": "a0000000-0000-0000-0000-000000000002", "email": "lacre-manager@gmail.com", "email_verified": true}',
+  now(), now()
+);
+
+insert into public.managers (user_id)
+values ('a0000000-0000-0000-0000-000000000002');
