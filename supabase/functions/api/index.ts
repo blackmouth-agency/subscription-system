@@ -6,6 +6,7 @@ import { partners } from "./modules/partners/routes.ts";
 import { installments } from "./modules/installments/routes.ts";
 import { subscriptions } from "./modules/subscriptions/routes.ts";
 import { charges } from "./modules/charges/routes.ts";
+import { wompi } from "./modules/wompi/routes.ts";
 
 const app = new Hono().basePath("/api");
 
@@ -15,6 +16,7 @@ app.route("/partners", partners);
 app.route("/subscriptions", subscriptions);
 app.route("/installments", installments);
 app.route("/charges", charges);
+app.route("/wompi", wompi);
 
 app.onError((err, c) => {
   if (err instanceof HTTPException) {

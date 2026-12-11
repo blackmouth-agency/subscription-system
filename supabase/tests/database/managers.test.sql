@@ -3,6 +3,9 @@ create extension if not exists pgtap with schema extensions;
 select plan(31);
 
 -- Sin los cobros que dejan otras pruebas (se restauran con el rollback).
+delete from public.wompi_events;
+update public.charges set paid_attempt_id = null;
+delete from public.charge_attempts;
 delete from public.charge_links;
 delete from public.charge_requests;
 delete from public.charges;
