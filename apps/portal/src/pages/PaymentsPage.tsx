@@ -164,7 +164,8 @@ export default function PaymentsPage({ accessToken }: { accessToken: string }) {
 
   // En escritorio las filas por página las dicta la altura disponible.
   const fit = useFitRows(view);
-  const pageSize = fit.rows ?? size;
+  // La API acepta como máximo 100 por página.
+  const pageSize = Math.min(fit.rows ?? size, 100);
 
   useEffect(() => {
     const controller = new AbortController();

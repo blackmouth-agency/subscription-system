@@ -1,6 +1,6 @@
 {
   "name": "subscription-system",
-  "version": "0.25.1",
+  "version": "0.26.1",
   "private": true,
   "workspaces": [
     "apps/*",
