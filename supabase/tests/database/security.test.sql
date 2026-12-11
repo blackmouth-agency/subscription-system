@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(46);
+select plan(52);
 
 select is_empty(
   $$ select c.relname::text
@@ -66,6 +66,22 @@ select table_privs_are('public', 'charge_attempts', 'authenticated', array['SELE
   'authenticated solo lee charge_attempts');
 select table_privs_are('public', 'charge_attempts', 'service_role', array[]::text[],
   'service_role no tiene permisos sobre charge_attempts');
+
+select table_privs_are('public', 'wompi_events', 'anon', array[]::text[],
+  'anon no tiene permisos sobre wompi_events');
+select table_privs_are('public', 'wompi_events', 'authenticated', array['SELECT'],
+  'authenticated solo lee wompi_events');
+select table_privs_are('public', 'wompi_events', 'service_role', array[]::text[],
+  'service_role no tiene permisos sobre wompi_events: los guarda la RPC');
+-- El webhook (con la llave secreta) solo puede recibir el evento completo.
+select function_privs_are('public', 'receive_wompi_event', array['jsonb'],
+  'service_role', array['EXECUTE'], 'service_role recibe eventos de Wompi');
+select function_privs_are('public', 'apply_wompi_transaction', array['jsonb'],
+  'service_role', array[]::text[],
+  'service_role no aplica transacciones sin guardar el evento');
+select function_privs_are('public', 'apply_charge_transaction',
+  array['uuid', 'uuid', 'jsonb'], 'service_role', array[]::text[],
+  'service_role no cambia cobros directamente');
 
 select table_privs_are('public', 'products', 'anon', array[]::text[],
   'anon no tiene permisos sobre products');

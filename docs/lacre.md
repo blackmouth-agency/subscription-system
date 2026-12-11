@@ -32,7 +32,7 @@ Base:
 
 - `charge_requests`: cada `Idempotency-Key` con los datos con que llegó (PK sobre la clave). Solo la usa `create_charge()`; nadie la lee por la API.
 - `charge_links`: historial de enlaces, nunca se borran. Estados `creating` (reservado mientras se llama a Wompi), `active`, `inactive` (reemplazado; `wompi_deactivated_at` dice si ya se desactivó en Wompi) y `failed`. Índice único parcial: un solo `creating`/`active` por cobro.
-- `charge_attempts`: un intento por transacción de Wompi (`unique wompi_transaction_id`), con `gateway_fee` nulo. Lo llena el webhook de LACRE-6.
+- `charge_attempts`: un intento por transacción de Wompi (`unique wompi_transaction_id`), con `gateway_fee` nulo. Lo llena el webhook de LACRE-6 (ver abajo).
 - RPC (todas exigen `is_manager()`): `create_charge` (idempotencia y un cobro por pedido, con `on conflict` para solicitudes simultáneas), `prepare_charge_link` (con el cobro bloqueado: retira los vencidos, reserva uno nuevo que vence a las 2 h si el cobro sigue `pending`, o avisa `busy` si otra solicitud lo está creando), `finish_charge_link` y `confirm_charge_links_deactivated`. `get_charge` lee con la RLS de quien consulta.
 - Enlace en Wompi: `single_use`, `amount_in_cents` = importe × 100, COP, `expires_at` = el de la base, `sku` = id del cobro, `name` = concepto, `description` = `Pedido <external_order_id>`. Probado contra el sandbox (también un `name` de 200 caracteres y la desactivación con `PATCH`).
 - Una reserva `creating` de más de 2 minutos se da por abandonada; si Wompi sí creó ese enlace, queda `inactive` para desactivarlo.
@@ -47,3 +47,35 @@ Secretos de la función `api`:
 En la nube: `npx supabase secrets set WOMPI_PRIVATE_KEY=… WOMPI_API_URL=… --project-ref <ref>`. En local van en `supabase/functions/.env`.
 
 Pruebas: pgTAP (`charges.test.sql`) y Deno (`charges.test.ts`, que corre la API en el mismo proceso contra un Wompi simulado: creación, rechazos, idempotencia, concurrencia, renovación del enlace vencido, cobros `paid`/`review` y falla de Wompi).
+
+## Webhook genérico de Wompi (LACRE-6)
+
+`POST /api/wompi/events` en la función `api` (`verify_jwt = false`; no lleva JWT: lo autoriza la firma). Módulo `api/modules/wompi`.
+
+- `validate`: zod sobre el cuerpo (`event = "transaction.updated"`, `data.transaction` con `id`, `status`, `amount_in_cents`, `currency`, `payment_link_id`…, `signature` y `timestamp`). Malformado u otro tipo de evento: 400.
+- `authorizeAndReceive`: verifica el checksum con `WOMPI_EVENTS_SECRET` (`_shared/wompi-signature.ts`). Firma inválida: 401, sin guardar nada. Sin secreto: 500. Con la firma válida llama a `receive_wompi_event` con la llave secreta (`SUPABASE_SERVICE_ROLE_KEY`, la única con `execute` sobre esa RPC).
+- `respond`: 200 `{ received: true, duplicate }` solo cuando el evento ya consta en la base. Si la RPC falla: 500, y Wompi reintenta.
+
+Base (`20261212100000_wompi_events.sql`):
+
+- `wompi_events`: el evento completo (`payload`), `transaction_id`, `status`, `payment_link_id` y el destino resuelto (`charge_id`, nulo si el enlace no es de un cobro). `unique (transaction_id, status)`: un reenvío, aunque llegue a la vez, no hace nada. Solo el admin lo lee; nadie escribe por la API.
+- `receive_wompi_event(p_event)`: guarda el evento y lo aplica en la misma transacción (si algo falla no queda nada).
+- `apply_wompi_transaction(p_transaction)`: resuelve el destino por `payment_link_id` (→ `charge_links.wompi_link_id` → cobro único). Es la entrada que reutilizan la conciliación (LACRE-7) y las mensualidades (historia 15). Un enlace desconocido o sin `payment_link_id` no toca ningún cobro.
+- `apply_charge_transaction`: con el cobro bloqueado (`for update`) registra el intento (uno por transacción) o avanza su estado. Los estados no retroceden: `PENDING` < `APPROVED`/`DECLINED`/`ERROR` < `VOIDED`; uno que llega tarde se guarda como evento y no cambia nada.
+  - `APPROVED` con importe (`amount × 100`) y moneda del cobro: `pending → paid` y `charges.paid_attempt_id` = el intento. El enlace vigente pasa a `inactive` (el pagado queda como ya desactivado: es de un solo uso).
+  - `APPROVED` con otro importe o moneda: `review` con `review_reason` `amount_mismatch` o `currency_mismatch`.
+  - `APPROVED` de otra transacción sobre un cobro `paid`: `review` con `double_payment`; se conservan ambos intentos. Un cobro en `review` sigue en `review` (resolverlo queda fuera).
+  - `VOIDED` de la transacción que pagó el cobro: `paid → pending` (el siguiente `POST /api/charges` genera un enlace nuevo).
+  - `DECLINED`, `ERROR` y `PENDING` solo registran el intento.
+  - `gateway_fee` queda nulo.
+- `get_charge` devuelve además `review_reason`.
+
+Configuración:
+
+| Variable | Valor |
+|---|---|
+| `WOMPI_EVENTS_SECRET` | Secreto de eventos de Wompi (Desarrolladores → Secretos para integración técnica) |
+
+En el panel de Wompi, URL de eventos: `https://<ref>.supabase.co/functions/v1/api/wompi/events` (una por cuenta y ambiente). En local hace falta un túnel.
+
+Pruebas: pgTAP (`wompi_events.test.sql` y permisos en `security.test.sql`) y Deno (`wompi-events.test.ts`: firma inválida o alterada, cuerpo malformado, falla al guardar, enlace desconocido, duplicados simultáneos, estados posteriores, rechazo, aprobación, importe y moneda distintos, doble pago simultáneo y `VOIDED`).

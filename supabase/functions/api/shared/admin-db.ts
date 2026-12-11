@@ -21,5 +21,14 @@ export async function roleDb(
   return db;
 }
 
+// Cliente con la llave secreta, solo para lo que no llega con un usuario (el
+// webhook de Wompi). Solo ejecuta las RPC concedidas a service_role.
+export const serviceDb = () =>
+  createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    { auth: { persistSession: false, autoRefreshToken: false } },
+  );
+
 export const adminDb = (authorization: string, apikey: string) =>
   roleDb(authorization, apikey, ["is_admin"]);
