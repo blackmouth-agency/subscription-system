@@ -33,19 +33,34 @@ Deno.test("un manager inicia sesión, crea un cobro único y lo consulta", async
   const { client, userId } = await signInNewManager();
   const orderId = `pedido-${crypto.randomUUID()}`;
 
-  const created = await client.from("charges").insert({
+  // Desde LACRE-5 el cobro se crea con create_charge() (la API la llama con
+  // la Idempotency-Key); insertar directo ya no se permite.
+  const direct = await client.from("charges").insert({
     source: "lacre",
     external_order_id: orderId,
     concept: "Sello personalizado",
     amount: 85000,
-  }).select().single();
-  assertEquals(created.error, null);
-  assertEquals(created.data.status, "pending");
-  assertEquals(created.data.created_by, userId);
+  });
+  assertEquals(direct.error?.code, "42501");
 
-  const read = await client.from("charges").select("id")
+  const created = await client.rpc("create_charge", {
+    p_source: "lacre",
+    p_external_order_id: orderId,
+    p_concept: "Sello personalizado",
+    p_amount: 85000,
+    p_currency: "COP",
+    p_idempotency_key: crypto.randomUUID(),
+  });
+  assertEquals(created.error, null);
+  const [{ charge_id }] = created.data;
+
+  const read = await client.from("charges").select("id, status, created_by")
     .eq("external_order_id", orderId);
-  assertEquals(read.data, [{ id: created.data.id }]);
+  assertEquals(read.data, [{
+    id: charge_id,
+    status: "pending",
+    created_by: userId,
+  }]);
 
   assertEquals((await client.rpc("is_manager")).data, true);
   assertEquals((await client.rpc("is_admin")).data, false);

@@ -62,7 +62,7 @@ Principio: el MVP es una herramienta administrativa con pocos usuarios y casi to
 
 | Pieza | Estado |
 |---|---|
-| Wompi | Sandbox probado: enlace, webhook, débito recurrente (`docs/wompi.md`) |
+| Wompi | Sandbox probado: enlace, webhook, débito recurrente (`docs/wompi.md`). Enlaces de cobros únicos en uso desde LACRE-5 (`api/shared/wompi.ts`) |
 | Edge Function para el webhook de Wompi, con verificación de firma | Firma verificada en sandbox (`_shared/wompi-signature.ts`); la función real es la historia 15 |
 | Enlaces `wa.me` para WhatsApp | Historia 14 |
 | Correo transaccional | Pospuesto |
