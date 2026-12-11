@@ -1,6 +1,6 @@
 import { createFactory } from "hono/factory";
-import { HTTPException } from "hono/http-exception";
 import { adminDb } from "../../shared/admin-db.ts";
+import { internalError } from "../../shared/errors.ts";
 
 type Query = {
   client_id?: string;
@@ -23,7 +23,7 @@ const read = (name: string, args: (q: Query) => object = () => ({})) =>
     const q = c.req.valid("query" as never) as Query;
     const db = await adminDb(authorization, apikey);
     const { data, error } = await db.rpc(name, args(q));
-    if (error) throw new HTTPException(500, { message: "Error interno." });
+    if (error) throw internalError();
     c.set("result", data);
     await next();
   });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { authHeaders, updateBody } from "../../shared/schemas.ts";
+import { updateBody } from "../../shared/schemas.ts";
 
 const partnerFields = {
   partner_id: z.string().uuid().nullable(),
@@ -39,10 +39,6 @@ export const listSubscriptions = z.object({
 
 export const changeStatus = z.object({
   status: z.enum(["active", "suspended", "cancelled"]),
-});
-
-export const paymentHeaders = authHeaders.extend({
-  "idempotency-key": z.string().uuid(),
 });
 
 const today = () =>

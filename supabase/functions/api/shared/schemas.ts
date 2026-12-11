@@ -6,6 +6,11 @@ export const authHeaders = z.object({
   apikey: z.string().min(1),
 });
 
+// Las operaciones con dinero llevan además una Idempotency-Key (uuid).
+export const idempotencyHeaders = authHeaders.extend({
+  "idempotency-key": z.string().uuid(),
+});
+
 export const idParam = z.object({ id: z.string().uuid() });
 
 // Campos de contacto comunes a clients y partners.

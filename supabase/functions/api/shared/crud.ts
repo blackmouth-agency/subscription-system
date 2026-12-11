@@ -4,10 +4,8 @@ import { HTTPException } from "hono/http-exception";
 import { zValidator } from "@hono/zod-validator";
 import { z, type ZodType } from "zod";
 import { adminDb } from "./admin-db.ts";
-import { authHeaders, idParam } from "./schemas.ts";
-
-const internalError = () =>
-  new HTTPException(500, { message: "Error interno." });
+import { internalError } from "./errors.ts";
+import { validateHeaders, validateId } from "./validators.ts";
 
 // P0409: conflicto lanzado por un trigger; 23514: viola un check.
 const writeError = (error: { code?: string; message: string }) =>
@@ -103,19 +101,18 @@ export function crudRoutes<Row>(
   service: ReturnType<typeof crudService<Row>>,
   schemas: { create: ZodType; update?: ZodType; query?: ZodType },
 ): Hono {
-  const headers = zValidator("header", authHeaders);
   const { factory } = service;
   const app: Hono = new Hono()
     .get(
       "/",
-      headers,
+      validateHeaders,
       zValidator("query", schemas.query ?? z.object({})),
       service.authorizeAndList,
       ...factory.createHandlers((c) => c.json(c.var.rows)),
     )
     .post(
       "/",
-      headers,
+      validateHeaders,
       zValidator("json", schemas.create),
       service.authorizeAndCreate,
       ...factory.createHandlers((c) => c.json(c.var.row, 201)),
@@ -123,8 +120,8 @@ export function crudRoutes<Row>(
   if (schemas.update) {
     app.patch(
       "/:id",
-      headers,
-      zValidator("param", idParam),
+      validateHeaders,
+      validateId,
       zValidator("json", schemas.update),
       service.authorizeAndUpdate,
       ...factory.createHandlers((c) => c.json(c.var.row)),

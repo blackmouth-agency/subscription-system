@@ -1,6 +1,7 @@
 import { createFactory } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { adminDb } from "../../shared/admin-db.ts";
+import { internalError, rpcError } from "../../shared/errors.ts";
 import { crudService } from "../../shared/crud.ts";
 
 type Subscription = {
@@ -55,7 +56,7 @@ const authorizeAndChangeStatus = statusFactory.createMiddleware(
     const db = await adminDb(authorization, apikey);
     const { data, error } = await db.from("subscriptions").update({ status })
       .eq("id", id).in("status", allowedFrom[status]).select(select);
-    if (error) throw new HTTPException(500, { message: "Error interno." });
+    if (error) throw internalError();
     if (data.length === 0) {
       const { data: exists } = await db.from("subscriptions").select("id")
         .eq("id", id);
@@ -84,7 +85,7 @@ const authorizeAndListHistory = historyFactory.createMiddleware(
     }
     const { data, error } = await db.from("subscription_history").select("*")
       .eq("subscription_id", id).order("changed_at", { ascending: false });
-    if (error) throw new HTTPException(500, { message: "Error interno." });
+    if (error) throw internalError();
     c.set("history", data);
     await next();
   },
@@ -108,7 +109,7 @@ const authorizeAndListInstallments = installmentsFactory.createMiddleware(
     const { data, error } = await db.rpc("list_subscription_installments", {
       p_subscription_id: id,
     });
-    if (error) throw new HTTPException(500, { message: "Error interno." });
+    if (error) throw internalError();
     c.set("installments", data as unknown as unknown[]);
     await next();
   },
@@ -116,7 +117,6 @@ const authorizeAndListInstallments = installmentsFactory.createMiddleware(
 
 const paymentFactory = createFactory<{ Variables: { payment: unknown } }>();
 
-// La RPC lanza 42501 (sin acceso), P0002 (no existe) o P0001 (regla: 409).
 const authorizeAndPay = paymentFactory.createMiddleware(async (c, next) => {
   const h = c.req.valid("header" as never) as Record<string, string>;
   const { id } = c.req.valid("param" as never);
@@ -135,15 +135,10 @@ const authorizeAndPay = paymentFactory.createMiddleware(async (c, next) => {
     p_reference: body.reference,
     p_idempotency_key: h["idempotency-key"],
   });
-  if (error) {
-    const status = { "42501": 403, P0002: 404, P0001: 409 }[error.code];
-    throw new HTTPException((status ?? 500) as 403 | 404 | 409 | 500, {
-      message: status ? error.message : "Error interno.",
-    });
-  }
+  if (error) throw rpcError(error);
   const { data: installments, error: e2 } = await db.from("installments")
     .select("*").eq("payment_id", data.id).order("due_date");
-  if (e2) throw new HTTPException(500, { message: "Error interno." });
+  if (e2) throw internalError();
   c.set("payment", { ...data, installments });
   await next();
 });
@@ -211,7 +206,7 @@ const authorizeAndBuildReminder = reminderFactory.createMiddleware(
           "product:products(name)",
       )
       .eq("id", id);
-    if (error) throw new HTTPException(500, { message: "Error interno." });
+    if (error) throw internalError();
     const sub = subs[0] as unknown as {
       status: string;
       client: { name: string; contact_name: string; phone: string };
@@ -229,7 +224,7 @@ const authorizeAndBuildReminder = reminderFactory.createMiddleware(
       "list_subscription_installments",
       { p_subscription_id: id },
     );
-    if (e2) throw new HTTPException(500, { message: "Error interno." });
+    if (e2) throw internalError();
     const unpaid = (data as Unpaid[]).filter((i) =>
       i.display_status !== "paid"
     );

@@ -1,10 +1,9 @@
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
-import { authHeaders } from "../../shared/schemas.ts";
+import { validateHeaders as headers } from "../../shared/validators.ts";
 import { listInstallments, mapInstallments } from "./schemas.ts";
 import { service } from "./service.ts";
 
-const headers = zValidator("header", authHeaders);
 const respond = service.factory.createHandlers((c) => c.json(c.var.result));
 
 export const installments = new Hono()
