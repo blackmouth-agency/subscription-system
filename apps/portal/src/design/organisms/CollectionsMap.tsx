@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Node from "../atoms/Node";
 import { cx } from "../lib/cx";
 import { formatMonth, shortMonth, statusLabels } from "../lib/format";
@@ -35,16 +36,19 @@ export function toMapRows(rows: Collection[]): MapRow[] {
 
 // Suscripciones × 12 meses. Cada celda es un botón con nodo y `aria-label`
 // «Mes año: estado». Pendiente o vencida abre el pago; las demás, el detalle.
+// `actions` (p. ej. un menú «⋯») va junto al nombre de la suscripción.
 export default function CollectionsMap({
   rows,
   months,
   onPay,
   onOpen,
+  actions,
 }: {
   rows: MapRow[];
   months: string[];
   onPay: (subscriptionId: string, installmentId: string) => void;
   onOpen: (row: MapRow) => void;
+  actions?: (row: MapRow) => ReactNode;
 }) {
   return (
     <div className="overflow-x-auto">
@@ -78,10 +82,15 @@ export default function CollectionsMap({
                   "text-left font-normal",
                 )}
               >
-                {row.client}
-                <small className="block text-minimo text-tenue">
-                  {row.product}
-                </small>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    {row.client}
+                    <small className="block text-minimo text-tenue">
+                      {row.product}
+                    </small>
+                  </div>
+                  {actions?.(row)}
+                </div>
               </th>
               {months.map((m) => {
                 const c = row.byMonth[m];

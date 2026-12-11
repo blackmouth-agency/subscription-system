@@ -1,6 +1,6 @@
 # Stack tecnológico
 
-Decisión final del stack para el MVP de `specs.md` y `stories.md`. Versiones consultadas en el registro de npm el 2026-11-19.
+Decisión final del stack para el MVP de `specs.md`, `stories.md` y `pending-stories.md`. Versiones consultadas en el registro de npm el 2026-11-19.
 
 Principio: el MVP es una herramienta administrativa con pocos usuarios y casi toda su lógica es sobre datos y dinero, así que la lógica vive en Postgres y el frontend solo muestra y envía datos.
 
@@ -36,7 +36,7 @@ Principio: el MVP es una herramienta administrativa con pocos usuarios y casi to
 |---|---|---|
 | Postgres | 17 | En uso |
 | Supabase Auth | — | En uso: login, registro y recuperación de clave |
-| RLS + GRANTs explícitos (`auto_expose_new_tables = false`) | — | En uso; `is_admin()` controla todo lo nuevo (historia 1) |
+| RLS + GRANTs explícitos (`auto_expose_new_tables = false`) | — | En uso; `is_admin()` controla todo lo nuevo (historia 1); `is_manager()` solo los cobros únicos (LACRE-4) |
 | Migraciones SQL (`supabase/migrations`) | — | En uso |
 | Edge Functions en Deno | 2.x | En uso: `verify-access`, `delete-account` |
 | Hono | 4.13.19 | Función `api` con módulos por dominio; se agrega con la historia 2 |
@@ -62,7 +62,7 @@ Principio: el MVP es una herramienta administrativa con pocos usuarios y casi to
 
 | Pieza | Estado |
 |---|---|
-| Wompi | Sandbox probado: enlace, webhook, débito recurrente (`docs/wompi.md`) |
+| Wompi | Sandbox probado: enlace, webhook, débito recurrente (`docs/wompi.md`). Enlaces de cobros únicos en uso desde LACRE-5 (`api/shared/wompi.ts`) |
 | Edge Function para el webhook de Wompi, con verificación de firma | Firma verificada en sandbox (`_shared/wompi-signature.ts`); la función real es la historia 15 |
 | Enlaces `wa.me` para WhatsApp | Historia 14 |
 | Correo transaccional | Pospuesto |

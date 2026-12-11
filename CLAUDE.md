@@ -44,7 +44,7 @@
 - Líneas de máximo 80 caracteres, comentarios y textos incluidos (`npm run lint -w portal`, regla `@stylistic/max-len`). Formato con Prettier: `npm run format -w portal`.
 
 ## Historias del MVP
-- `docs/stories.md` lista las historias en orden; se implementa una a la vez, sin saltarse ninguna. Se apoya en `docs/specs.md` y `docs/qa.md`: las marcadas con ⚠ dependen de una pregunta abierta de `qa.md`.
+- `docs/stories.md` lista las historias en orden; se implementa una a la vez, sin saltarse ninguna. Las que faltan (15 a 23) están en `docs/pending-stories.md`. Se apoya en `docs/specs.md` y `docs/qa.md`: las marcadas con ⚠ dependen de una pregunta abierta de `qa.md`.
 
 ## Commits
 - Conventional Commits en español, con `/sncommit`.

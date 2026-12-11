@@ -9,6 +9,9 @@ import {
   noFilters,
 } from "../design/lib/collections";
 import { formatMonth } from "../design/lib/format";
+import ActionAlert from "../design/molecules/ActionAlert";
+import RowMenu from "../design/molecules/RowMenu";
+import ClientModal from "../design/organisms/ClientModal";
 import CollectionsMap, {
   type MapRow,
 } from "../design/organisms/CollectionsMap";
@@ -27,6 +30,7 @@ import PaymentModal, {
 import StatePanel from "../design/organisms/StatePanel";
 import CollectionsTemplate from "../design/templates/CollectionsTemplate";
 import type { Collection, Filters, View } from "../design/types";
+import { useWhatsAppReminder } from "../hooks/useWhatsAppReminder";
 
 // La API filtra, ordena, pagina y suma; aquí solo se pide y se pinta.
 type ListRow = {
@@ -141,6 +145,7 @@ export default function PaymentsPage({ accessToken }: { accessToken: string }) {
     count: number;
   }>();
   const [notice, setNotice] = useState("");
+  const reminder = useWhatsAppReminder(api);
   const [options, setOptions] = useState<{
     clients: Option[];
     products: Option[];
@@ -262,6 +267,7 @@ export default function PaymentsPage({ accessToken }: { accessToken: string }) {
       return "No pudimos guardar. Intenta de nuevo.";
     }
     setPayment(undefined);
+    reminder.dismiss();
     setNotice("Registramos el pago.");
     reload();
   }
@@ -275,6 +281,26 @@ export default function PaymentsPage({ accessToken }: { accessToken: string }) {
 
   const detailHref = (row: { clientId: string }) =>
     `${subscriptionsHref}?client_id=${row.clientId}`;
+
+  // «Avisar por WhatsApp»: solo donde hay algo por pagar.
+  const remindMenu = (
+    row: Pick<MapRow, "subscriptionId" | "clientId" | "client" | "product">,
+    owes: boolean,
+  ) =>
+    owes ? (
+      <RowMenu
+        label={`${row.client} · ${row.product}`}
+        actions={[
+          {
+            label: "Avisar por WhatsApp",
+            onSelect: () => {
+              setNotice("");
+              reminder.remind(row.subscriptionId, row.clientId);
+            },
+          },
+        ]}
+      />
+    ) : null;
 
   const ready = data.state === "ready" ? data : undefined;
   const applied = appliedCount(filters, view);
@@ -345,7 +371,11 @@ export default function PaymentsPage({ accessToken }: { accessToken: string }) {
             className="min-h-0 flex-1 min-[861px]:overflow-hidden"
           >
             {body.kind === "list" ? (
-              <CollectionsTable rows={body.rows} clientHref={detailHref} />
+              <CollectionsTable
+                rows={body.rows}
+                clientHref={detailHref}
+                actions={(r) => remindMenu(r, r.status !== "paid")}
+              />
             ) : (
               <CollectionsMap
                 rows={body.rows}
@@ -353,6 +383,14 @@ export default function PaymentsPage({ accessToken }: { accessToken: string }) {
                 onPay={openPayment}
                 onOpen={(row: MapRow) =>
                   window.location.assign(detailHref(row))
+                }
+                actions={(row) =>
+                  remindMenu(
+                    row,
+                    Object.values(row.byMonth).some(
+                      (c) => c && c.status !== "paid",
+                    ),
+                  )
                 }
               />
             )}
@@ -382,7 +420,13 @@ export default function PaymentsPage({ accessToken }: { accessToken: string }) {
           </Button>
         ) : undefined
       }
-      notice={notice ? <Alert>{notice}</Alert> : undefined}
+      notice={
+        reminder.notice ? (
+          <ActionAlert {...reminder.notice} />
+        ) : notice ? (
+          <Alert>{notice}</Alert>
+        ) : undefined
+      }
       totals={
         data.state === "error" ? undefined : (
           <CollectionTotals
@@ -413,6 +457,13 @@ export default function PaymentsPage({ accessToken }: { accessToken: string }) {
         count={payment?.count}
         onSubmit={pay}
         onClose={() => setPayment(undefined)}
+      />
+      <ClientModal
+        open={reminder.client !== undefined}
+        client={reminder.client}
+        error={reminder.clientError}
+        onSubmit={reminder.saveClient}
+        onClose={reminder.closeClient}
       />
     </CollectionsTemplate>
   );

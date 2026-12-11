@@ -99,6 +99,8 @@ test("el admin activa, suspende, reactiva y cancela una suscripción", async ({ 
   await row.getByRole("button", { name: /^Acciones de/ }).click();
   await expect(page.getByRole("menuitem", { name: "Suspender" }))
     .toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Avisar por WhatsApp" }))
+    .toBeVisible();
   await page.keyboard.press("Escape");
 
   await rowAction(page, row, "Activar");
@@ -115,6 +117,8 @@ test("el admin activa, suspende, reactiva y cancela una suscripción", async ({ 
   await row.getByRole("button", { name: /^Acciones de/ }).click();
   await expect(page.getByRole("menuitem", { name: "Activar" })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "Cancelar" }))
+    .toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Avisar por WhatsApp" }))
     .toHaveCount(0);
 });
 

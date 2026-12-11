@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(29);
+select plan(46);
 
 select is_empty(
   $$ select c.relname::text
@@ -29,6 +29,43 @@ select table_privs_are('public', 'admins', 'authenticated', array['SELECT'],
   'authenticated solo puede leer admins');
 select table_privs_are('public', 'admins', 'service_role', array[]::text[],
   'service_role no tiene permisos sobre admins');
+
+select table_privs_are('public', 'managers', 'anon', array[]::text[],
+  'anon no tiene permisos sobre managers');
+select table_privs_are('public', 'managers', 'authenticated', array['SELECT'],
+  'authenticated solo puede leer managers');
+select table_privs_are('public', 'managers', 'service_role', array[]::text[],
+  'service_role no tiene permisos sobre managers');
+
+select table_privs_are('public', 'charges', 'anon', array[]::text[],
+  'anon no tiene permisos sobre charges');
+select table_privs_are('public', 'charges', 'authenticated', array['SELECT'],
+  'authenticated solo lee charges a nivel de tabla');
+select table_privs_are('public', 'charges', 'service_role', array[]::text[],
+  'service_role no tiene permisos sobre charges');
+select column_privs_are('public', 'charges', 'amount', 'authenticated',
+  array['SELECT'], 'authenticated no inserta charges: los crea create_charge()');
+select column_privs_are('public', 'charges', 'status', 'authenticated',
+  array['SELECT'], 'authenticated no fija el estado de un charge');
+
+select table_privs_are('public', 'charge_requests', 'anon', array[]::text[],
+  'anon no tiene permisos sobre charge_requests');
+select table_privs_are('public', 'charge_requests', 'authenticated', array[]::text[],
+  'authenticated no tiene permisos sobre charge_requests');
+select table_privs_are('public', 'charge_requests', 'service_role', array[]::text[],
+  'service_role no tiene permisos sobre charge_requests');
+select table_privs_are('public', 'charge_links', 'anon', array[]::text[],
+  'anon no tiene permisos sobre charge_links');
+select table_privs_are('public', 'charge_links', 'authenticated', array['SELECT'],
+  'authenticated solo lee charge_links');
+select table_privs_are('public', 'charge_links', 'service_role', array[]::text[],
+  'service_role no tiene permisos sobre charge_links');
+select table_privs_are('public', 'charge_attempts', 'anon', array[]::text[],
+  'anon no tiene permisos sobre charge_attempts');
+select table_privs_are('public', 'charge_attempts', 'authenticated', array['SELECT'],
+  'authenticated solo lee charge_attempts');
+select table_privs_are('public', 'charge_attempts', 'service_role', array[]::text[],
+  'service_role no tiene permisos sobre charge_attempts');
 
 select table_privs_are('public', 'products', 'anon', array[]::text[],
   'anon no tiene permisos sobre products');
@@ -60,14 +97,17 @@ select table_privs_are('public', 'profiles', 'service_role', array[]::text[],
   'service_role no tiene permisos sobre profiles');
 
 -- Una función security definer corre con los permisos de su dueño: nadie de la API la ejecuta.
--- Excepción: register_payment, que la API llama con el JWT y exige is_admin() adentro.
+-- Excepciones: register_payment, que la API llama con el JWT y exige is_admin() adentro,
+-- y las de cobros únicos, que exigen is_manager() adentro.
 select is_empty(
   $$ select p.proname::text
      from pg_proc p
      join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public'
        and p.prosecdef
-       and p.proname <> 'register_payment'
+       and p.proname not in ('register_payment', 'create_charge',
+         'prepare_charge_link', 'finish_charge_link',
+         'confirm_charge_links_deactivated')
        and (has_function_privilege('anon', p.oid, 'execute')
          or has_function_privilege('authenticated', p.oid, 'execute')) $$,
   'anon y authenticated no ejecutan funciones security definer de public'

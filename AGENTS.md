@@ -27,4 +27,4 @@
 - Código en inglés; solo el texto visible al usuario va en español.
 
 ## Historias del MVP
-- `docs/stories.md` lista las historias en orden; se implementa una a la vez, sin saltarse ninguna. Se apoya en `docs/specs.md` y `docs/qa.md`: las marcadas con ⚠ dependen de una pregunta abierta de `qa.md`.
+- `docs/stories.md` lista las historias en orden; se implementa una a la vez, sin saltarse ninguna. Las que faltan (15 a 23) están en `docs/pending-stories.md`. Se apoya en `docs/specs.md` y `docs/qa.md`: las marcadas con ⚠ dependen de una pregunta abierta de `qa.md`.

@@ -118,7 +118,7 @@ Hay dos máquinas de estados (cobro y suscripción) que no están definidas por 
 
 ## 8. Notificaciones
 
-- [ ] **WhatsApp** (MVP-PAG-12): ¿API oficial de WhatsApp Business (con plantillas aprobadas por Meta y costo por mensaje, directo o con un proveedor como Twilio) o, para el MVP, un enlace `wa.me` con mensaje prellenado que el administrador envía a mano? Esta decisión cambia mucho el esfuerzo.
+- [x] **WhatsApp** (MVP-PAG-12): ¿API oficial de WhatsApp Business (con plantillas aprobadas por Meta y costo por mensaje, directo o con un proveedor como Twilio) o, para el MVP, un enlace `wa.me` con mensaje prellenado que el administrador envía a mano? Esta decisión cambia mucho el esfuerzo. **Respuesta:** para el MVP, enlace `wa.me` con el aviso prellenado que envía el admin, como dice MVP-PAG-12 (historia 14). La API de WhatsApp Business queda para después.
 - [ ] **Correo:** ¿con qué proveedor y desde qué dominio? ¿Hay que configurar SPF y DKIM en el dominio de Blackmouth?
 - [ ] **¿Quién aparece como remitente** cuando el receptor es un socio? ¿El cliente sabe que le paga a un tercero?
 - [ ] **Aviso a la agencia al terminar la gracia** (Flujo D, paso 3): ¿por correo, por WhatsApp o solo dentro del panel?

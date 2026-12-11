@@ -1,0 +1,366 @@
+// Cobros únicos (LACRE-5). La API corre en este proceso para apuntarla a un
+// Wompi simulado; la base es la local.
+import { assert, assertEquals, assertNotEquals } from "@std/assert";
+import { createClient } from "@supabase/supabase-js";
+import postgres from "postgres";
+import app from "../api/index.ts";
+
+const apiUrl = Deno.env.get("API_URL")!;
+const publishableKey = Deno.env.get("PUBLISHABLE_KEY")!;
+const noSession = { auth: { persistSession: false, autoRefreshToken: false } };
+const admin = createClient(apiUrl, Deno.env.get("SECRET_KEY")!, noSession);
+
+Deno.env.set("SUPABASE_URL", apiUrl);
+Deno.env.set("WOMPI_PRIVATE_KEY", "prv_test_simulado");
+
+async function withSql<T>(fn: (sql: postgres.Sql) => Promise<T>) {
+  const sql = postgres(Deno.env.get("DB_URL")!, { onnotice: () => {} });
+  try {
+    return await fn(sql);
+  } finally {
+    await sql.end();
+  }
+}
+
+async function signInNewUser(role?: "managers" | "admins") {
+  const email = `charges-${crypto.randomUUID()}@test.local`;
+  const password = "clave-de-prueba-123";
+  const { data: created } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+  });
+  if (role) {
+    // La API no puede dar roles: se insertan con la conexión directa.
+    await withSql((sql) =>
+      sql`insert into public.${sql(role)} (user_id)
+        values (${created.user!.id})`
+    );
+  }
+  const client = createClient(apiUrl, publishableKey, noSession);
+  const { data } = await client.auth.signInWithPassword({ email, password });
+  return data.session!.access_token;
+}
+
+type WompiRequest = {
+  method: string;
+  path: string;
+  body: Record<string, unknown>;
+};
+
+// Wompi simulado: guarda lo que recibe y responde como el sandbox.
+async function withWompi(
+  fn: (requests: WompiRequest[]) => Promise<void>,
+  { delayMs = 0, fail = false } = {},
+) {
+  const requests: WompiRequest[] = [];
+  const server = Deno.serve(
+    { hostname: "127.0.0.1", port: 0, onListen: () => {} },
+    async (req) => {
+      const body = await req.json();
+      requests.push({
+        method: req.method,
+        path: new URL(req.url).pathname,
+        body,
+      });
+      if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
+      if (fail) return Response.json({ error: {} }, { status: 422 });
+      if (req.method === "POST") {
+        return Response.json({
+          data: { id: `test_${crypto.randomUUID().slice(0, 8)}`, ...body },
+        });
+      }
+      return Response.json({ data: body });
+    },
+  );
+  Deno.env.set("WOMPI_API_URL", `http://127.0.0.1:${server.addr.port}`);
+  try {
+    await fn(requests);
+  } finally {
+    await server.shutdown();
+  }
+}
+
+const createdLinks = (requests: WompiRequest[]) =>
+  requests.filter((r) => r.method === "POST");
+
+function post(token: string, body: unknown, key?: string) {
+  return app.request("/api/charges", {
+    method: "POST",
+    headers: {
+      apikey: publishableKey,
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      ...(key ? { "idempotency-key": key } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+function get(token: string, id: string) {
+  return app.request(`/api/charges/${id}`, {
+    headers: { apikey: publishableKey, authorization: `Bearer ${token}` },
+  });
+}
+
+const order = (overrides: Record<string, unknown> = {}) => ({
+  source: "lacre",
+  external_order_id: `pedido-${crypto.randomUUID()}`,
+  concept: "Sello personalizado",
+  amount: 1500,
+  ...overrides,
+});
+
+const countCharges = (orderId: string) =>
+  withSql(async (sql) => {
+    const [{ n }] = await sql`select count(*)::int as n from public.charges
+      where external_order_id = ${orderId}`;
+    return n as number;
+  });
+
+const linksOf = (chargeId: string) =>
+  withSql((sql) =>
+    sql`select status, wompi_link_id, wompi_deactivated_at, expires_at,
+        created_at from public.charge_links
+      where charge_id = ${chargeId} order by created_at`
+  );
+
+Deno.test("crea un cobro pending con un enlace de Wompi y lo consulta", async () => {
+  const token = await signInNewUser("managers");
+  await withWompi(async (requests) => {
+    const body = order();
+    const res = await post(token, body, crypto.randomUUID());
+    assertEquals(res.status, 201);
+    const charge = await res.json();
+    assertEquals(charge.status, "pending");
+    assertEquals(charge.amount, 1500);
+    assertEquals(charge.currency, "COP");
+    assert(charge.link.url.startsWith("https://checkout.wompi.co/l/test_"));
+
+    // Enlace de uso único, monto fijo en COP y vence a las dos horas.
+    const [link] = createdLinks(requests);
+    assertEquals(link.path, "/payment_links");
+    assertEquals(link.body.single_use, true);
+    assertEquals(link.body.amount_in_cents, 150000);
+    assertEquals(link.body.currency, "COP");
+    assertEquals(link.body.sku, charge.id);
+    const [saved] = await linksOf(charge.id);
+    assertEquals(saved.status, "active");
+    const created = new Date(saved.created_at).getTime();
+    const expires = new Date(saved.expires_at).getTime();
+    assert(Math.abs(expires - created - 2 * 3600_000) < 1000);
+    assertEquals(
+      new Date(link.body.expires_at as string).getTime(),
+      expires,
+    );
+
+    const read = await get(token, charge.id);
+    assertEquals(read.status, 200);
+    assertEquals(await read.json(), charge);
+  });
+});
+
+Deno.test("rechaza importes bajos, otra moneda o sin clave válida", async () => {
+  const token = await signInNewUser("managers");
+  await withWompi(async (requests) => {
+    const cases: [Record<string, unknown>, string | undefined][] = [
+      [order({ amount: 1499 }), crypto.randomUUID()],
+      [order({ currency: "USD" }), crypto.randomUUID()],
+      [order({ amount: 2000.5 }), crypto.randomUUID()],
+      [order(), undefined],
+      [order(), "no-es-uuid"],
+    ];
+    for (const [body, key] of cases) {
+      const res = await post(token, body, key);
+      assertEquals(res.status, 400);
+      await res.body?.cancel();
+      assertEquals(await countCharges(body.external_order_id as string), 0);
+    }
+    assertEquals(requests.length, 0);
+  });
+});
+
+Deno.test("solo el Manager crea cobros; sin rol no los consulta", async () => {
+  const adminToken = await signInNewUser("admins");
+  const userToken = await signInNewUser();
+  const managerToken = await signInNewUser("managers");
+  await withWompi(async () => {
+    const body = order();
+    for (const token of [adminToken, userToken]) {
+      const res = await post(token, body, crypto.randomUUID());
+      assertEquals(res.status, 403);
+      await res.body?.cancel();
+    }
+    assertEquals(await countCharges(body.external_order_id), 0);
+
+    const { id } = await (await post(managerToken, body, crypto.randomUUID()))
+      .json();
+    assertEquals((await get(adminToken, id)).status, 200);
+    const denied = await get(userToken, id);
+    assertEquals(denied.status, 403);
+    await denied.body?.cancel();
+    const missing = await get(managerToken, crypto.randomUUID());
+    assertEquals(missing.status, 404);
+    await missing.body?.cancel();
+  });
+});
+
+Deno.test("la misma clave devuelve el original; con otros datos, 409", async () => {
+  const token = await signInNewUser("managers");
+  await withWompi(async (requests) => {
+    const key = crypto.randomUUID();
+    const body = order();
+    const first = await (await post(token, body, key)).json();
+
+    const again = await post(token, body, key);
+    assertEquals(again.status, 200);
+    assertEquals(await again.json(), first);
+
+    for (
+      const changed of [
+        { ...body, amount: 2000 },
+        { ...body, concept: "Otro" },
+        { ...body, external_order_id: `pedido-${crypto.randomUUID()}` },
+      ]
+    ) {
+      const res = await post(token, changed, key);
+      assertEquals(res.status, 409);
+      assertEquals(
+        (await res.json()).message,
+        "La clave de idempotencia ya se usó con otros datos",
+      );
+      if (changed.external_order_id !== body.external_order_id) {
+        assertEquals(await countCharges(changed.external_order_id), 0);
+      }
+    }
+    assertEquals(await countCharges(body.external_order_id), 1);
+    assertEquals(await (await get(token, first.id)).json(), first);
+    assertEquals(createdLinks(requests).length, 1);
+  });
+});
+
+Deno.test("otra clave para el mismo pedido: mismo cobro o 409", async () => {
+  const token = await signInNewUser("managers");
+  await withWompi(async (requests) => {
+    const body = order();
+    const first = await (await post(token, body, crypto.randomUUID())).json();
+
+    const same = await post(token, body, crypto.randomUUID());
+    assertEquals(same.status, 200);
+    assertEquals((await same.json()).id, first.id);
+
+    for (
+      const changed of [
+        { ...body, amount: 2000 },
+        { ...body, concept: "Otro" },
+      ]
+    ) {
+      // La moneda solo puede ser COP: otra se rechaza antes (400).
+      const res = await post(token, changed, crypto.randomUUID());
+      assertEquals(res.status, 409);
+      assertEquals(
+        (await res.json()).message,
+        "El pedido ya tiene un cobro con otros datos",
+      );
+    }
+    assertEquals(await (await get(token, first.id)).json(), first);
+    assertEquals(await countCharges(body.external_order_id), 1);
+    assertEquals(createdLinks(requests).length, 1);
+  });
+});
+
+Deno.test("dos solicitudes a la vez dejan un cobro y un enlace", async () => {
+  const token = await signInNewUser("managers");
+  await withWompi(async (requests) => {
+    const body = order();
+    const [a, b] = await Promise.all([
+      post(token, body, crypto.randomUUID()),
+      post(token, body, crypto.randomUUID()),
+    ]);
+    const [ca, cb] = [await a.json(), await b.json()];
+    assertEquals(ca.id, cb.id);
+    assertEquals(ca.link, cb.link);
+    assertNotEquals(ca.link, null);
+    assertEquals(await countCharges(body.external_order_id), 1);
+    assertEquals(createdLinks(requests).length, 1);
+    assertEquals((await linksOf(ca.id)).length, 1);
+  }, { delayMs: 300 });
+});
+
+Deno.test("renueva el enlace vencido de un cobro pending y guarda el historial", async () => {
+  const token = await signInNewUser("managers");
+  await withWompi(async (requests) => {
+    const key = crypto.randomUUID();
+    const body = order();
+    const first = await (await post(token, body, key)).json();
+
+    // Mientras siga vigente, un reintento no genera otro.
+    await (await post(token, body, key)).body?.cancel();
+    assertEquals(createdLinks(requests).length, 1);
+
+    await withSql((sql) =>
+      sql`update public.charge_links set expires_at = now() - interval '1 minute'
+        where charge_id = ${first.id}`
+    );
+    // El GET no presenta el vencido como utilizable.
+    assertEquals((await (await get(token, first.id)).json()).link, null);
+
+    const renewed = await (await post(token, body, key)).json();
+    assertNotEquals(renewed.link, null);
+    assertNotEquals(renewed.link.url, first.link.url);
+    assertEquals(createdLinks(requests).length, 2);
+
+    // El anterior se desactiva en Wompi y ambos quedan en el historial.
+    const oldId = first.link.url.split("/").pop();
+    const patch = requests.find((r) => r.method === "PATCH")!;
+    assertEquals(patch.path, `/payment_links/${oldId}`);
+    assertEquals(patch.body, { active: false });
+    const links = await linksOf(first.id);
+    assertEquals(links.map((l) => l.status), ["inactive", "active"]);
+    assertEquals(links[0].wompi_link_id, oldId);
+    assertNotEquals(links[0].wompi_deactivated_at, null);
+  });
+});
+
+Deno.test("no renueva el enlace de un cobro paid o review", async () => {
+  const token = await signInNewUser("managers");
+  await withWompi(async (requests) => {
+    for (const status of ["paid", "review"]) {
+      const key = crypto.randomUUID();
+      const body = order();
+      const { id } = await (await post(token, body, key)).json();
+      // El estado lo cambia el webhook (LACRE-6); aquí, la conexión directa.
+      await withSql(async (sql) => {
+        await sql`update public.charge_links
+          set expires_at = now() - interval '1 minute' where charge_id = ${id}`;
+        await sql`update public.charges set status = ${status}
+          where id = ${id}`;
+      });
+      const res = await post(token, body, key);
+      const charge = await res.json();
+      assertEquals(charge.status, status);
+      assertEquals(charge.link, null);
+    }
+    assertEquals(createdLinks(requests).length, 2);
+  });
+});
+
+Deno.test("si Wompi falla responde 502 y el reintento crea el enlace", async () => {
+  const token = await signInNewUser("managers");
+  const key = crypto.randomUUID();
+  const body = order();
+  await withWompi(async () => {
+    const res = await post(token, body, key);
+    assertEquals(res.status, 502);
+    await res.body?.cancel();
+  }, { fail: true });
+  await withWompi(async (requests) => {
+    const res = await post(token, body, key);
+    assertEquals(res.status, 200);
+    const charge = await res.json();
+    assertNotEquals(charge.link, null);
+    assertEquals(createdLinks(requests).length, 1);
+    const links = await linksOf(charge.id);
+    assertEquals(links.map((l) => l.status), ["failed", "active"]);
+  });
+});
