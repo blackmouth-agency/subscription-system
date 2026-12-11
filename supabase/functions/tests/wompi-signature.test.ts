@@ -1,12 +1,14 @@
 import { assert, assertEquals } from "@std/assert";
-import {
-  verifyWompiEvent,
-  wompiChecksum,
-} from "../_shared/wompi-signature.ts";
+import { verifyWompiEvent, wompiChecksum } from "../_shared/wompi-signature.ts";
 
 const event = {
-  data: { transaction: { id: "1234-1610641025-49201", status: "APPROVED",
-    amount_in_cents: 4490000 } },
+  data: {
+    transaction: {
+      id: "1234-1610641025-49201",
+      status: "APPROVED",
+      amount_in_cents: 4490000,
+    },
+  },
   signature: {
     properties: [
       "transaction.id",
@@ -22,10 +24,12 @@ const secret = "test_events_x";
 Deno.test("checksum concatena propiedades, timestamp y secreto", async () => {
   const hex = await wompiChecksum(event, secret);
   assertEquals(hex.length, 64);
-  assert(await verifyWompiEvent({
-    ...event,
-    signature: { ...event.signature, checksum: hex.toLowerCase() },
-  }, secret));
+  assert(
+    await verifyWompiEvent({
+      ...event,
+      signature: { ...event.signature, checksum: hex.toLowerCase() },
+    }, secret),
+  );
 });
 
 Deno.test("rechaza monto alterado o secreto distinto", async () => {
