@@ -127,6 +127,7 @@ Pantalla `/admin/charges` («Cobros únicos» en la barra lateral), con el forma
 
 - `GET /api/charges` (solo admin; un Manager recibe 403 aunque la RLS le deje leer `charges`): query `status`, `source`, `q` (pedido o concepto, sin mayúsculas ni acentos), `from`/`to` (días de Bogotá), `page`, `size` (máx. 100). Responde `{ any, total, totals, rows }`: `any` dice si existe algún cobro (estado vacío frente a «sin resultados»); `totals` cubre todo el filtro, con `amount`, `count` y `percent` por estado.
 - `GET /api/charges/:id/activity` (solo admin): `{ links, attempts }` del más antiguo al más reciente. Cada enlace lleva `state`: `current` (activo y sin vencer), `inactive` (con él se aprobó un pago o se retiró antes de vencer) o `expired` (venció sin pago). Los enlaces que Wompi no llegó a crear no tienen url y no se listan. 404 si el cobro no existe.
+- `charge_attempts.wompi_created_at`: hora de la transacción en Wompi (`transaction.created_at`), la guarda `apply_charge_transaction` (webhook y conciliación); nula si no llega o está mal formada, sin impedir el registro. Los intentos se ordenan por ella y, si falta, por `created_at` (hora de registro), porque la conciliación registra en paralelo. La migración la rellena desde `wompi_events`.
 - RPC `list_charges` y `get_charge_activity`: SQL `stable`, sin `security definer` (decide la RLS), solo para `authenticated`.
 - Sin sesión, la API responde 400 por la validación de headers, como el resto de rutas.
 

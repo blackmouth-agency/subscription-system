@@ -59,7 +59,7 @@ grant execute on function public.list_charges(text, text, text, date, date, inte
   to authenticated;
 
 -- Detalle del cobro para el modal: todos sus enlaces y sus intentos, del más
--- antiguo al más reciente. Un enlace está vigente (current) si sigue activo y
+-- antiguo al más reciente (los intentos, por la hora de Wompi). Un enlace está vigente (current) si sigue activo y
 -- no ha vencido; retirado (inactive) si con él se aprobó un pago o se retiró
 -- antes de vencer; si no, vencido (expired). Los enlaces que Wompi no llegó a
 -- crear no tienen url y no se muestran. Null si el cobro no existe o no se
@@ -95,8 +95,8 @@ returns jsonb language sql stable set search_path = '' as $$
           'amount', a.amount_in_cents / 100,
           'currency', a.currency,
           'payment_method_type', a.payment_method_type,
-          'created_at', a.created_at)
-        order by a.created_at, a.id)
+          'created_at', coalesce(a.wompi_created_at, a.created_at))
+        order by coalesce(a.wompi_created_at, a.created_at), a.id)
       from public.charge_attempts a
       where a.charge_id = c.id
     ), '[]'))

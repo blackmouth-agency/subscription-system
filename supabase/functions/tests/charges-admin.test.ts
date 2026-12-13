@@ -93,19 +93,22 @@ const seedLink = (
     return row as { id: string; url: string };
   });
 
+// `createdAt` es cuándo se registró; `wompiCreatedAt`, cuándo ocurrió en
+// Wompi (por defecto, el mismo instante).
 const seedAttempt = (
   chargeId: string,
   linkId: string,
   status: string,
   createdAt: string,
+  wompiCreatedAt = createdAt,
 ) =>
   withSql(async (sql) => {
     const tx = `tx-${crypto.randomUUID()}`;
     await sql`insert into public.charge_attempts (charge_id, charge_link_id,
         wompi_transaction_id, status, amount_in_cents, currency,
-        payment_method_type, created_at)
+        payment_method_type, created_at, wompi_created_at)
       values (${chargeId}, ${linkId}, ${tx}, ${status}, 150000, 'COP', 'CARD',
-        ${createdAt})`;
+        ${createdAt}, ${wompiCreatedAt})`;
     return tx;
   });
 
@@ -155,6 +158,42 @@ Deno.test("admin: ve los enlaces y los intentos de un cobro", async () => {
       [declined, "DECLINED", 1500, "COP", current.id],
       [approved, "APPROVED", 1500, "COP", current.id],
     ],
+  );
+});
+
+Deno.test("admin: ordena los intentos por la hora de Wompi", async () => {
+  const token = await signInNewUser("admins");
+  const id = await seedCharge({ order: `adm-${crypto.randomUUID()}` });
+  const min = 60_000;
+  const iso = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const link = await seedLink(id, {
+    status: "active",
+    createdAt: iso(-30 * min),
+    expiresAt: iso(60 * min),
+  });
+  // La conciliación registró primero la aprobación, aunque en Wompi el
+  // rechazo ocurrió antes.
+  const approved = await seedAttempt(
+    id,
+    link.id,
+    "APPROVED",
+    iso(-2 * min),
+    iso(-5 * min),
+  );
+  const declined = await seedAttempt(
+    id,
+    link.id,
+    "DECLINED",
+    iso(-min),
+    iso(-10 * min),
+  );
+
+  const body = await (await activity(token, id)).json();
+  assertEquals(
+    body.attempts.map((a: { wompi_transaction_id: string }) =>
+      a.wompi_transaction_id
+    ),
+    [declined, approved],
   );
 });
 

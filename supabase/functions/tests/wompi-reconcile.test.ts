@@ -136,10 +136,13 @@ const chargeOf = (id: string) =>
     return row;
   });
 
+// En el orden en que ocurrieron en Wompi: la conciliación las registra en
+// paralelo, así que el orden de registro no sirve.
 const attemptsOf = (chargeId: string) =>
   withSql((sql) =>
-    sql`select wompi_transaction_id, status from public.charge_attempts
-      where charge_id = ${chargeId} order by created_at`
+    sql`select wompi_transaction_id, status, wompi_created_at
+      from public.charge_attempts
+      where charge_id = ${chargeId} order by wompi_created_at`
   );
 
 const eventsOf = (transactionId: string) =>
@@ -197,7 +200,11 @@ Deno.test("solo el admin puede conciliar ahora", async () => {
 
 Deno.test("conciliar ahora consulta el rango en Wompi y recupera un evento perdido", async () => {
   const charge = await newCharge();
-  const declined = transaction(charge, { status: "DECLINED" });
+  // Un minuto antes en Wompi: el rechazo precede a la aprobación.
+  const declined = transaction(charge, {
+    status: "DECLINED",
+    created_at: new Date(Date.now() - 60_000).toISOString(),
+  });
   const approved = transaction(charge);
   await withWompi([declined, approved], async (requests) => {
     const res = await reconcileNow(await adminToken());
@@ -226,13 +233,26 @@ Deno.test("conciliar ahora consulta el rango en Wompi y recupera un evento perdi
   assertEquals(row.status, "paid");
   assertEquals(row.review_reason, null);
   assertEquals(
-    (await attemptsOf(charge.id)).map((a) => a.status),
-    ["DECLINED", "APPROVED"],
+    (await attemptsOf(charge.id)).map((a) => [
+      a.status,
+      a.wompi_created_at.toISOString(),
+    ]),
+    [["DECLINED", declined.created_at], ["APPROVED", approved.created_at]],
   );
   const [event] = await eventsOf(approved.id);
   assertEquals(event.origin, "reconciliation");
   assertEquals(event.charge_id, charge.id);
   assertEquals(event.payload.data.transaction.id, approved.id);
+});
+
+Deno.test("una fecha de Wompi mal formada no impide registrar el intento", async () => {
+  const charge = await newCharge();
+  const tx = transaction(charge, { created_at: "no-es-fecha" });
+  await receivedByWebhook(tx);
+  const [attempt] = await attemptsOf(charge.id);
+  assertEquals(attempt.status, "APPROVED");
+  assertEquals(attempt.wompi_created_at, null);
+  assertEquals((await chargeOf(charge.id)).status, "paid");
 });
 
 Deno.test("una transacción aún no final no se aplica", async () => {
