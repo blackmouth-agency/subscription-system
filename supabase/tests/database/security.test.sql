@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(58);
+select plan(62);
 
 select is_empty(
   $$ select c.relname::text
@@ -97,6 +97,17 @@ select function_privs_are('public', 'reconcile_wompi_transaction', array['jsonb'
   'anon', array[]::text[], 'anon no concilia');
 select function_privs_are('public', 'request_wompi_reconciliation', array[]::text[],
   'service_role', array[]::text[], 'solo pg_cron inicia la conciliación programada');
+-- Lecturas del portal admin (LACRE-8): security invoker, la RLS decide.
+select function_privs_are('public', 'list_charges',
+  array['text', 'text', 'text', 'date', 'date', 'integer', 'integer'],
+  'anon', array[]::text[], 'anon no lista cobros únicos');
+select function_privs_are('public', 'list_charges',
+  array['text', 'text', 'text', 'date', 'date', 'integer', 'integer'],
+  'authenticated', array['EXECUTE'], 'authenticated lista cobros únicos');
+select function_privs_are('public', 'get_charge_activity', array['uuid'],
+  'anon', array[]::text[], 'anon no ve el detalle de un cobro único');
+select function_privs_are('public', 'get_charge_activity', array['uuid'],
+  'authenticated', array['EXECUTE'], 'authenticated ve el detalle de un cobro único');
 
 select table_privs_are('public', 'products', 'anon', array[]::text[],
   'anon no tiene permisos sobre products');

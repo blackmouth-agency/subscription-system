@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createFactory } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
-import { roleDb } from "../../shared/admin-db.ts";
+import { adminDb, roleDb } from "../../shared/admin-db.ts";
 import { rpcError } from "../../shared/errors.ts";
 import {
   createPaymentLink,
@@ -29,7 +29,7 @@ type Plan = {
 };
 
 const factory = createFactory<
-  { Variables: { charge: Charge; created: boolean } }
+  { Variables: { charge: Charge; created: boolean; result: unknown } }
 >();
 
 async function readCharge(db: SupabaseClient, id: string) {
@@ -148,4 +148,54 @@ const authorizeAndRead = factory.createMiddleware(async (c, next) => {
   await next();
 });
 
-export const service = { factory, authorizeAndCreate, authorizeAndRead };
+type ListQuery = {
+  status?: string;
+  source?: string;
+  q?: string;
+  from?: string;
+  to?: string;
+  page: number;
+  size: number;
+};
+
+// Portal admin (LACRE-8): solo admins. El Manager ve charges por RLS, así que
+// el rol se exige aquí; la RPC filtra, pagina y suma en la base.
+const authorizeAndList = factory.createMiddleware(async (c, next) => {
+  const { authorization, apikey } = c.req.valid("header" as never);
+  const q = c.req.valid("query" as never) as ListQuery;
+  const db = await adminDb(authorization, apikey);
+  const { data, error } = await db.rpc("list_charges", {
+    p_status: q.status,
+    p_source: q.source,
+    p_q: q.q,
+    p_from: q.from,
+    p_to: q.to,
+    p_limit: q.size,
+    p_offset: (q.page - 1) * q.size,
+  });
+  if (error) throw rpcError(error);
+  c.set("result", data);
+  await next();
+});
+
+// Enlaces e intentos de un cobro para el modal del portal admin.
+const authorizeAndReadActivity = factory.createMiddleware(async (c, next) => {
+  const { authorization, apikey } = c.req.valid("header" as never);
+  const { id } = c.req.valid("param" as never);
+  const db = await adminDb(authorization, apikey);
+  const { data, error } = await db.rpc("get_charge_activity", {
+    p_charge_id: id,
+  });
+  if (error) throw rpcError(error);
+  if (!data) throw new HTTPException(404, { message: "Cobro no encontrado" });
+  c.set("result", data);
+  await next();
+});
+
+export const service = {
+  factory,
+  authorizeAndCreate,
+  authorizeAndRead,
+  authorizeAndList,
+  authorizeAndReadActivity,
+};
