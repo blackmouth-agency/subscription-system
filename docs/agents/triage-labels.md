@@ -1,15 +1,29 @@
 # Triage Labels
 
-The skills speak in terms of five canonical triage roles. This file maps those roles to the actual label strings used in this repo's issue tracker.
+The skills speak in terms of five canonical triage state roles and two category
+roles. In this repo's tracker (Plane, project LACRE) the **state roles are
+workflow states**, not labels; the **category roles are labels**.
 
-| Label in mattpocock/skills | Label in our tracker | Meaning                                  |
-| -------------------------- | -------------------- | ---------------------------------------- |
-| `needs-triage`             | `needs-triage`       | Maintainer needs to evaluate this issue  |
-| `needs-info`               | `needs-info`         | Waiting on reporter for more information |
-| `ready-for-agent`          | `ready-for-agent`    | Fully specified, ready for an AFK agent  |
-| `ready-for-human`          | `ready-for-human`    | Requires human implementation            |
-| `wontfix`                  | `wontfix`            | Will not be actioned                     |
+## State roles → Plane states
 
-When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
+| Role in mattpocock/skills | State in Plane    | Group     | Meaning                                  |
+| ------------------------- | ----------------- | --------- | ---------------------------------------- |
+| `needs-triage`            | `needs-triage`    | backlog   | Maintainer needs to evaluate this issue  |
+| `needs-info`              | `needs-info`      | backlog   | Waiting on reporter for more information |
+| `ready-for-agent`         | `ready-for-agent` | unstarted | Fully specified, ready for an AFK agent  |
+| `ready-for-human`         | `ready-for-human` | unstarted | Requires human implementation            |
+| `wontfix`                 | `wontfix`         | cancelled | Will not be actioned                     |
 
-Edit the "Label in our tracker" column to match whatever vocabulary you actually use.
+After triage, work moves through the execution states: `in-progress` (branch
+created) → `testing` (PR open) → `done` (PR merged).
+
+A work item has exactly one state, so it carries exactly one state role. To
+apply a role, set the state (`workitem update`, `state = <UUID>` from
+`state list`), not a label.
+
+## Category roles → Plane labels
+
+| Role in mattpocock/skills | Label in Plane | Meaning                    |
+| ------------------------- | -------------- | -------------------------- |
+| `bug`                     | `bug`          | Something is broken        |
+| `enhancement`             | `enhancement`  | New feature or improvement |

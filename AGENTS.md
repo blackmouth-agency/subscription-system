@@ -60,7 +60,7 @@ Work items en Plane, proyecto LACRE, vía el MCP `mcp__plane`. See `docs/agents/
 
 ### Triage labels
 
-Las cinco labels canónicas por defecto (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+Los cinco roles de triage son estados de Plane con su nombre canónico (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`); la categoría (`bug`, `enhancement`) es label. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 

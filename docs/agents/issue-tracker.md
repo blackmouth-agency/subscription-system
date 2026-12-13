@@ -8,7 +8,7 @@ PRs y CI: no crear issues en GitHub.
 ## Conventions
 
 - **Create**: `workitem create` con `project_id`, `name`, `description_html`
-  (o `description_stripped`). Estado por defecto: Backlog.
+  (o `description_stripped`). Estado por defecto: `needs-triage`.
 - **Read**: `workitem retrieve_by_identifier` con `workitem_identifier: "LACRE-N"`;
   comentarios con `workitem_comment list` (`project_id`, `workitem_id`).
 - **List**: `workitem list` con `project_id` y `pql` (ver `get_pql_reference`);
@@ -18,14 +18,18 @@ PRs y CI: no crear issues en GitHub.
   Hijos de un padre: `pql = 'childOf("LACRE-N")'`.
 - **Blocking**: las relaciones de Plane no están disponibles en esta instancia (404).
   Poner `Blocked by: LACRE-N, LACRE-M` en la primera línea de la descripción.
-  Un ticket está desbloqueado cuando todos sus bloqueadores están en Done o Cancelled.
+  Un ticket está desbloqueado cuando todos sus bloqueadores están en `done` o `wontfix`.
 - **Comment**: `workitem_comment create` con `comment_html` (HTML).
-- **Labels**: `workitem manage_label` con `add_label_id` / `remove_label_id`
+- **Labels**: solo categoría (`bug`, `enhancement`) y `wayfinder:*`.
+  `workitem manage_label` con `add_label_id` / `remove_label_id`
   (UUID, desde `label list`).
-- **States**: Backlog → Todo → In Progress → Testing → Done; Cancelled.
-  Cambiar con `workitem update` y `state = <UUID>`.
-- **Close**: comentar la explicación y luego mover a Done (completado) o
-  Cancelled (descartado).
+- **States** (los roles de triage son estados, no labels; ver
+  `triage-labels.md`): `needs-triage` → `needs-info` | `ready-for-agent` |
+  `ready-for-human` | `wontfix`; luego `in-progress` (rama creada) →
+  `testing` (PR abierto) → `done` (PR fusionado). Cambiar con
+  `workitem update` y `state = <UUID>` (desde `state list`).
+- **Close**: comentar la explicación y luego mover a `done` (completado) o
+  `wontfix` (descartado).
 
 Modificar Plane es tocar un servicio externo: confirmar con el usuario antes de
 crear, editar o cerrar work items, salvo que lo haya pedido explícitamente.
@@ -49,5 +53,5 @@ Crear un work item en LACRE.
 - **Frontier**: hijos del map (`childOf`) en estado abierto, sin asignado y sin
   bloqueadores abiertos en su línea `Blocked by`; el primero en orden gana.
 - **Claim**: `workitem manage_assignee` con `add_user_id` del usuario actual.
-- **Resolve**: comentar la respuesta, mover a Done y añadir un puntero en
+- **Resolve**: comentar la respuesta, mover a `done` y añadir un puntero en
   `## Decisions so far` del map.
