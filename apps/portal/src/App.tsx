@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createClient, type Session } from "@supabase/supabase-js";
+import ChargesPage from "./pages/ChargesPage";
 import ClientsPage from "./pages/ClientsPage";
 import PartnersPage from "./pages/PartnersPage";
 import PaymentsPage from "./pages/PaymentsPage";
@@ -421,6 +422,9 @@ export default function App() {
           )}
           {window.location.pathname === "/admin/payments" && (
             <PaymentsPage accessToken={session.access_token} />
+          )}
+          {window.location.pathname === "/admin/charges" && (
+            <ChargesPage accessToken={session.access_token} />
           )}
           {window.location.pathname === "/admin/partners" && (
             <PartnersPage accessToken={session.access_token} />

@@ -4,6 +4,7 @@ import {
   Handshake,
   LogOut,
   Package,
+  ReceiptText,
   Repeat,
   Menu,
   Users,
@@ -17,6 +18,7 @@ const links = [
   ["/admin/partners", "Socios", Handshake],
   ["/admin/subscriptions", "Suscripciones", Repeat],
   ["/admin/payments", "Cobros", Banknote],
+  ["/admin/charges", "Cobros únicos", ReceiptText],
 ] as const;
 
 export default function AdminTemplate({

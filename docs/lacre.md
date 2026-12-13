@@ -120,3 +120,14 @@ select vault.create_secret('<secreto>', 'wompi_reconcile_secret');
 En la nube: `npx supabase secrets set WOMPI_RECONCILE_SECRET=… --project-ref <ref>` y los dos `vault.create_secret` en el SQL Editor. Hay que habilitar `pg_net` si no lo está (la migración lo crea). Para probarla a mano: `select public.request_wompi_reconciliation();` y revisar `net._http_response`.
 
 Pruebas: pgTAP (`wompi_reconciliation.test.sql` y permisos en `security.test.sql`) y Deno (`wompi-reconcile.test.ts`, con un Wompi simulado: permisos, evento perdido recuperado, `PENDING` sin aplicar, transacción ya registrada por el webhook, manual y diaria solapadas, secreto de la tarea, paginación, destino desconocido, rango y falla de Wompi). Playwright (`payments.spec.ts`) prueba el botón y sus avisos con la API simulada.
+
+## Ver los cobros únicos en el portal admin (LACRE-8)
+
+Pantalla `/admin/charges` («Cobros únicos» en la barra lateral), con el formato de «Pantallas de lista» de `docs/design/SISTEMA.md`: totales arriba (Pagados · Pendientes · En revisión), buscador, filtros (estado, origen, fechas de creación), filas ajustadas y paginación. «Ver detalle» abre un modal con los datos del cobro, sus enlaces y sus intentos. Solo muestra: no resuelve revisiones ni genera reportes.
+
+- `GET /api/charges` (solo admin; un Manager recibe 403 aunque la RLS le deje leer `charges`): query `status`, `source`, `q` (pedido o concepto, sin mayúsculas ni acentos), `from`/`to` (días de Bogotá), `page`, `size` (máx. 100). Responde `{ any, total, totals, rows }`: `any` dice si existe algún cobro (estado vacío frente a «sin resultados»); `totals` cubre todo el filtro, con `amount`, `count` y `percent` por estado.
+- `GET /api/charges/:id/activity` (solo admin): `{ links, attempts }` del más antiguo al más reciente. Cada enlace lleva `state`: `current` (activo y sin vencer), `inactive` (con él se aprobó un pago o se retiró antes de vencer) o `expired` (venció sin pago). Los enlaces que Wompi no llegó a crear no tienen url y no se listan. 404 si el cobro no existe.
+- RPC `list_charges` y `get_charge_activity`: SQL `stable`, sin `security definer` (decide la RLS), solo para `authenticated`.
+- Sin sesión, la API responde 400 por la validación de headers, como el resto de rutas.
+
+Pruebas: Deno (`charges-admin.test.ts`: permisos, filtros, búsqueda, páginas, totales, motivo, enlaces e intentos), pgTAP (permisos en `security.test.sql`) y Playwright (`charges.spec.ts`: lista, detalle y filtros). El estado vacío no tiene prueba: la base compartida siempre tiene cobros de otras pruebas.

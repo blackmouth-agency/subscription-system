@@ -38,3 +38,20 @@ export const statusLabels = {
   overdue: "Vencida",
   none: "Sin mensualidad",
 } as const;
+
+// Instante ISO -> `5 nov 2026, 14:30` en hora de Bogotá.
+export const formatDateTime = (iso: string) => {
+  const d = new Date(iso);
+  const [day, time] = d
+    .toLocaleString("en-CA", {
+      timeZone: "America/Bogota",
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+    .split(", ");
+  return `${formatDate(day)}, ${time}`;
+};
