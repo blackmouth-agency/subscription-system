@@ -65,6 +65,10 @@ usada». Regla propuesta: `reference` = `Idempotency-Key` de `register_payment`
 `GET /transactions?reference=<ref>` y
 `?from_date=&until_date=&page=&page_size=` (page y page_size obligatorios,
 máx. 200). Con llave privada.
+- (LACRE-7, 2026-12-10) El filtro es por día: `from_date` y `until_date` en
+  `YYYY-MM-DD`, ambos incluidos; si se manda hora, se ignora. Sin fechas
+  responde `INPUT_VALIDATION_ERROR`. `meta.total_results` da el total para paginar. La
+  conciliación usa desde hace 3 días hasta mañana (`docs/lacre.md`).
 
 ## 7. Costo de pasarela — NO viene
 Ni la transacción ni el webhook traen comisión. Hay que calcularla con tarifa

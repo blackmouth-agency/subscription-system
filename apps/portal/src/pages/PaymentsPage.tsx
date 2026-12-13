@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { Plus, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createApi } from "../api";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import {
   currentMonthRange,
   noFilters,
 } from "../design/lib/collections";
+import { cx } from "../design/lib/cx";
 import { formatMonth } from "../design/lib/format";
 import ActionAlert from "../design/molecules/ActionAlert";
 import RowMenu from "../design/molecules/RowMenu";
@@ -125,6 +126,17 @@ type Loaded =
 
 type Option = { id: string; name: string };
 
+// Resumen de POST /wompi/reconcile.
+type Reconciliation = { checked: number; recovered: number };
+
+const reconciliationNotice = ({ recovered }: Reconciliation) =>
+  recovered === 0
+    ? "Conciliamos con Wompi: no faltaba ninguna transacción."
+    : recovered === 1
+      ? "Conciliamos con Wompi: recuperamos 1 transacción que no había llegado."
+      : `Conciliamos con Wompi: recuperamos ${recovered} transacciones ` +
+        "que no habían llegado.";
+
 export default function PaymentsPage({ accessToken }: { accessToken: string }) {
   const api = useMemo(() => createApi(accessToken), [accessToken]);
   const [data, setData] = useState<Loaded>({ state: "loading" });
@@ -145,6 +157,7 @@ export default function PaymentsPage({ accessToken }: { accessToken: string }) {
     count: number;
   }>();
   const [notice, setNotice] = useState("");
+  const [reconciling, setReconciling] = useState(false);
   const reminder = useWhatsAppReminder(api);
   const [options, setOptions] = useState<{
     clients: Option[];
@@ -270,6 +283,26 @@ export default function PaymentsPage({ accessToken }: { accessToken: string }) {
     reminder.dismiss();
     setNotice("Registramos el pago.");
     reload();
+  }
+
+  // «Conciliar ahora»: la API trae de Wompi las transacciones de los últimos
+  // días y registra las que no llegaron por el webhook. Repetir es inocuo.
+  async function reconcile() {
+    setReconciling(true);
+    setNotice("");
+    reminder.dismiss();
+    try {
+      const { data: summary } = await api.post<Reconciliation>(
+        "/wompi/reconcile",
+        {},
+      );
+      setNotice(reconciliationNotice(summary));
+      reload();
+    } catch {
+      setNotice("No pudimos conciliar con Wompi. Intenta de nuevo.");
+    } finally {
+      setReconciling(false);
+    }
   }
 
   const clearAll = () => {
@@ -413,12 +446,26 @@ export default function PaymentsPage({ accessToken }: { accessToken: string }) {
     <CollectionsTemplate
       title="Cobros"
       action={
-        ready?.any ? (
-          <Button onClick={() => openPayment()}>
-            <Plus aria-hidden="true" strokeWidth={1.6} className="size-4.5" />
-            Registrar pago
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button
+            variant="secondary"
+            disabled={reconciling}
+            onClick={reconcile}
+          >
+            <RefreshCw
+              aria-hidden="true"
+              strokeWidth={1.6}
+              className={cx("size-4.5", reconciling && "animate-spin")}
+            />
+            {reconciling ? "Conciliando…" : "Conciliar ahora"}
           </Button>
-        ) : undefined
+          {ready?.any && (
+            <Button onClick={() => openPayment()}>
+              <Plus aria-hidden="true" strokeWidth={1.6} className="size-4.5" />
+              Registrar pago
+            </Button>
+          )}
+        </div>
       }
       notice={
         reminder.notice ? (

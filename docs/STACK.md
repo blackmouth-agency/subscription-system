@@ -44,6 +44,7 @@ Principio: el MVP es una herramienta administrativa con pocos usuarios y casi to
 | Claves `sb_publishable_…` / `sb_secret_…` | — | En uso; nunca las legacy |
 | Triggers de auditoría | — | Historia 8 |
 | `pg_cron` | — | Historia 9; hay que habilitarlo en la nube |
+| `pg_net` + Vault | — | LACRE-7: la tarea diaria de conciliación llama a la función `api`; la URL y el secreto viven en Vault |
 | Vistas (estado "vencida", listado de cobros) | — | Historias 10 y 12 |
 | Funciones `plpgsql` por RPC (pago manual, confirmar pago) | — | Historia 11 |
 
@@ -64,6 +65,7 @@ Principio: el MVP es una herramienta administrativa con pocos usuarios y casi to
 |---|---|
 | Wompi | Sandbox probado: enlace, webhook, débito recurrente (`docs/wompi.md`). Enlaces de cobros únicos en uso desde LACRE-5 (`api/shared/wompi.ts`) |
 | Webhook de Wompi, con verificación de firma | `POST /api/wompi/events` en la función `api` (LACRE-6, `docs/lacre.md`): guarda cada evento una vez en `wompi_events` y lo aplica a los cobros únicos; la historia 15 agrega las mensualidades |
+| Conciliación con Wompi | `POST /api/wompi/reconcile` (botón «Conciliar ahora» del admin en Cobros) y `POST /api/wompi/reconcile/scheduled` (tarea diaria: `pg_cron` + `pg_net`, URL y secreto en Vault). LACRE-7, `docs/lacre.md` |
 | Enlaces `wa.me` para WhatsApp | Historia 14 |
 | Correo transaccional | Pospuesto |
 
