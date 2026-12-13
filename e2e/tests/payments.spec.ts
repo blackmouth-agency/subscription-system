@@ -157,3 +157,37 @@ test("una cuenta sin el rol ve sin acceso en cobros", async ({ page }) => {
   await signInAt(page, await createUser(false), "/admin/payments");
   await expect(page.getByText("Sin acceso")).toBeVisible();
 });
+
+// La API de conciliación (LACRE-7) se prueba en Deno contra un Wompi simulado;
+// aquí se simula su respuesta para ver el botón y los avisos.
+test("el admin concilia con Wompi desde Cobros", async ({ page }) => {
+  const bodies: unknown[] = [];
+  let fail = false;
+  await page.route("**/functions/v1/api/wompi/reconcile", async (route) => {
+    bodies.push(route.request().postDataJSON());
+    if (fail) return route.fulfill({ status: 502, json: { message: "x" } });
+    await route.fulfill({
+      json: {
+        from_date: "2026-12-07",
+        until_date: "2026-12-11",
+        checked: 3,
+        recovered: 2,
+        duplicates: 1,
+        pending: 0,
+        ignored: 0,
+      },
+    });
+  });
+  await signInAt(page, await createUser(true), "/admin/payments");
+
+  await page.getByRole("button", { name: "Conciliar ahora" }).click();
+  await expect(page.getByText(
+    "Conciliamos con Wompi: recuperamos 2 transacciones que no habían llegado.",
+  )).toBeVisible();
+  expect(bodies).toEqual([{}]);
+
+  fail = true;
+  await page.getByRole("button", { name: "Conciliar ahora" }).click();
+  await expect(page.getByText("No pudimos conciliar con Wompi. Intenta de nuevo."))
+    .toBeVisible();
+});

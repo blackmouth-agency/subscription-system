@@ -11,7 +11,7 @@ const config = () => {
   };
 };
 
-async function call(method: string, path: string, body: unknown) {
+async function call(method: string, path: string, body?: unknown) {
   const { privateKey, apiUrl } = config();
   const res = await fetch(`${apiUrl}${path}`, {
     method,
@@ -19,13 +19,16 @@ async function call(method: string, path: string, body: unknown) {
       authorization: `Bearer ${privateKey}`,
       "content-type": "application/json",
     },
-    body: JSON.stringify(body),
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
   if (!res.ok) {
     throw new Error(`Wompi ${method} ${path}: ${res.status} ${text}`);
   }
-  return JSON.parse(text) as { data: Record<string, unknown> };
+  return JSON.parse(text) as {
+    data: Record<string, unknown>;
+    meta?: Record<string, unknown>;
+  };
 }
 
 // Enlace de uso único, de monto fijo en COP, que vence en `expiresAt`.
@@ -55,4 +58,25 @@ export async function deactivatePaymentLink(id: string) {
   await call("PATCH", `/payment_links/${encodeURIComponent(id)}`, {
     active: false,
   });
+}
+
+// Una página de GET /transactions entre dos fechas (YYYY-MM-DD, ambas
+// incluidas; Wompi ignora la hora). page_size máximo: 200.
+export async function listTransactions(query: {
+  fromDate: string;
+  untilDate: string;
+  page: number;
+  pageSize: number;
+}) {
+  const params = new URLSearchParams({
+    from_date: query.fromDate,
+    until_date: query.untilDate,
+    page: String(query.page),
+    page_size: String(query.pageSize),
+  });
+  const { data, meta } = await call("GET", `/transactions?${params}`);
+  return {
+    transactions: data as unknown as Record<string, unknown>[],
+    total: Number(meta?.total_results ?? 0),
+  };
 }

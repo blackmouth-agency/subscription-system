@@ -79,3 +79,44 @@ Configuración:
 En el panel de Wompi, URL de eventos: `https://<ref>.supabase.co/functions/v1/api/wompi/events` (una por cuenta y ambiente). En local hace falta un túnel.
 
 Pruebas: pgTAP (`wompi_events.test.sql` y permisos en `security.test.sql`) y Deno (`wompi-events.test.ts`: firma inválida o alterada, cuerpo malformado, falla al guardar, enlace desconocido, duplicados simultáneos, estados posteriores, rechazo, aprobación, importe y moneda distintos, doble pago simultáneo y `VOIDED`).
+
+## Conciliación con Wompi (LACRE-7)
+
+Recupera las transacciones cuyo evento no llegó al webhook. Consulta `GET /transactions?from_date&until_date&page&page_size` (llave privada, páginas de 200) y pasa cada transacción por `reconcile_wompi_transaction`, que usa la misma entrada que el webhook: repetirla es inocuo.
+
+API (función `api`, módulo `wompi`):
+
+- `POST /api/wompi/reconcile`: botón «Conciliar ahora» del admin, en Cobros. Lleva el JWT; un usuario que no es admin recibe 403 y no se consulta Wompi.
+- `POST /api/wompi/reconcile/scheduled`: la tarea diaria. No lleva JWT: la autoriza el header `x-reconcile-secret` con el valor de `WOMPI_RECONCILE_SECRET` (400 si falta el header, 401 si no coincide, 500 si la función no tiene el secreto). Concilia con la llave secreta.
+- Cuerpo de las dos: `{}` o `{ from_date, until_date }` (`YYYY-MM-DD`, ambos incluidos, máximo 31 días). Sin fechas se revisa desde hace 3 días hasta mañana (fecha de Bogotá): cubre una tarea diaria que falló y la zona horaria de Wompi, que filtra por día e ignora la hora (probado en el sandbox).
+- Respuesta 200: `{ from_date, until_date, checked, recovered, duplicates, pending, ignored }`. 502 si Wompi no respondió; lo ya procesado queda y reintentar es seguro.
+
+Base (`20261213100000_wompi_reconciliation.sql`):
+
+- `wompi_events.origin`: `webhook` o `reconciliation`. Ambos comparten `unique (transaction_id, status)`: lo que trajo uno, el otro lo ve como duplicado.
+- `record_wompi_transaction` (interna): guarda la transacción una vez y la aplica con `apply_wompi_transaction`. La usan `receive_wompi_event` (webhook, mismo contrato que antes) y la conciliación.
+- `reconcile_wompi_transaction(p_transaction)`: exige `is_admin()` o el rol `service_role` del JWT (42501 si no). Devuelve `{ result }`:
+  - `not_final`: `PENDING` (u otro estado no final); no se guarda ni se aplica.
+  - `ignored`: sin destino conocido (hoy, un `payment_link_id` de `charge_links`); no se guarda, así la historia 17 todavía podrá conciliar las de mensualidades.
+  - `duplicate`: ya estaba (por el webhook o por otra conciliación); no cambia nada.
+  - `recovered`: se guardó y se aplicó igual que un evento del webhook (intento, `paid`, `review`, `VOIDED`).
+- Cada transacción va en su propia llamada, así que la conciliación no retiene bloqueos mientras procesa las demás; la manual y la diaria pueden solaparse sin duplicar eventos, intentos ni pagos.
+
+Tarea diaria: el job `reconcile-wompi` de `pg_cron` corre a las 06:00 UTC (01:00 en Bogotá) y llama a `request_wompi_reconciliation()`, que hace el `POST` con `pg_net` leyendo de Vault la URL y el secreto. Si faltan, no llama a nada y deja un aviso en el log. El resultado queda en `net._http_response`.
+
+Configuración en cada ambiente:
+
+| Dónde | Nombre | Valor |
+|---|---|---|
+| Secreto de la función `api` | `WOMPI_RECONCILE_SECRET` | Un valor largo al azar (`openssl rand -hex 32`) |
+| Vault | `wompi_reconcile_secret` | El mismo valor |
+| Vault | `functions_url` | `https://<ref>.supabase.co/functions/v1` (en local, `http://kong:8000/functions/v1`) |
+
+```sql
+select vault.create_secret('https://<ref>.supabase.co/functions/v1', 'functions_url');
+select vault.create_secret('<secreto>', 'wompi_reconcile_secret');
+```
+
+En la nube: `npx supabase secrets set WOMPI_RECONCILE_SECRET=… --project-ref <ref>` y los dos `vault.create_secret` en el SQL Editor. Hay que habilitar `pg_net` si no lo está (la migración lo crea). Para probarla a mano: `select public.request_wompi_reconciliation();` y revisar `net._http_response`.
+
+Pruebas: pgTAP (`wompi_reconciliation.test.sql` y permisos en `security.test.sql`) y Deno (`wompi-reconcile.test.ts`, con un Wompi simulado: permisos, evento perdido recuperado, `PENDING` sin aplicar, transacción ya registrada por el webhook, manual y diaria solapadas, secreto de la tarea, paginación, destino desconocido, rango y falla de Wompi). Playwright (`payments.spec.ts`) prueba el botón y sus avisos con la API simulada.

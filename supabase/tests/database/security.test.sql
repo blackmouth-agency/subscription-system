@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(52);
+select plan(58);
 
 select is_empty(
   $$ select c.relname::text
@@ -82,6 +82,21 @@ select function_privs_are('public', 'apply_wompi_transaction', array['jsonb'],
 select function_privs_are('public', 'apply_charge_transaction',
   array['uuid', 'uuid', 'jsonb'], 'service_role', array[]::text[],
   'service_role no cambia cobros directamente');
+select function_privs_are('public', 'record_wompi_transaction',
+  array['text', 'text', 'jsonb', 'jsonb'], 'service_role', array[]::text[],
+  'service_role no guarda transacciones sin pasar por el webhook o la conciliación');
+select function_privs_are('public', 'record_wompi_transaction',
+  array['text', 'text', 'jsonb', 'jsonb'], 'authenticated', array[]::text[],
+  'authenticated no guarda transacciones directamente');
+-- La conciliación: el admin (lo exige adentro) y la tarea diaria.
+select function_privs_are('public', 'reconcile_wompi_transaction', array['jsonb'],
+  'authenticated', array['EXECUTE'], 'authenticated concilia si es admin');
+select function_privs_are('public', 'reconcile_wompi_transaction', array['jsonb'],
+  'service_role', array['EXECUTE'], 'service_role concilia');
+select function_privs_are('public', 'reconcile_wompi_transaction', array['jsonb'],
+  'anon', array[]::text[], 'anon no concilia');
+select function_privs_are('public', 'request_wompi_reconciliation', array[]::text[],
+  'service_role', array[]::text[], 'solo pg_cron inicia la conciliación programada');
 
 select table_privs_are('public', 'products', 'anon', array[]::text[],
   'anon no tiene permisos sobre products');
@@ -114,7 +129,8 @@ select table_privs_are('public', 'profiles', 'service_role', array[]::text[],
 
 -- Una función security definer corre con los permisos de su dueño: nadie de la API la ejecuta.
 -- Excepciones: register_payment, que la API llama con el JWT y exige is_admin() adentro,
--- y las de cobros únicos, que exigen is_manager() adentro.
+-- las de cobros únicos, que exigen is_manager() adentro, y la conciliación de Wompi,
+-- que exige is_admin() o la llave secreta adentro.
 select is_empty(
   $$ select p.proname::text
      from pg_proc p
@@ -123,7 +139,7 @@ select is_empty(
        and p.prosecdef
        and p.proname not in ('register_payment', 'create_charge',
          'prepare_charge_link', 'finish_charge_link',
-         'confirm_charge_links_deactivated')
+         'confirm_charge_links_deactivated', 'reconcile_wompi_transaction')
        and (has_function_privilege('anon', p.oid, 'execute')
          or has_function_privilege('authenticated', p.oid, 'execute')) $$,
   'anon y authenticated no ejecutan funciones security definer de public'
