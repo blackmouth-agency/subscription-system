@@ -4,6 +4,8 @@ Historias que faltan para cubrir `specs.md` (MVP-PAG-12 a PAG-16 y la sección 5
 
 Antes de la 15 va LACRE-1 (Plane, proyecto Lacre, subhistorias LACRE-4 a LACRE-9): cobros únicos para los pedidos de Lacre, sin suscripción, con el rol Manager y el usuario de servicio Lacre-Manager. Deja hechos y genéricos el webhook de Wompi (`wompi_events`, firma, `unique (transaction_id, status)`) y la conciliación (botón del admin y tarea diaria). Las historias 15 a 17 ya no los crean: los extienden a las mensualidades.
 
+Después de LACRE-1 va LACRE-10 (Plane, subhistorias LACRE-11 a LACRE-13): cada cobro único con su Cliente, cobros únicos de Servicios creados por el admin y Socio asociado a mano con comisión por porcentaje. LACRE-11 va antes de LACRE-2.
+
 Desde la 15, el resultado de la historia 13 (`docs/wompi.md`) manda: mínimo $1.500 por cobro, `amount_in_cents` = COP × 100, el `sku` no llega en el webhook (se ata por `payment_link_id`), la fuente de pago es por cuenta y no hay split. Hasta la 22, todo cobra con la cuenta de comercio de la agencia.
 
 15. **Webhook de Wompi para mensualidades** ⚠ (costo de pasarela, `qa.md` §2): confirma en el sistema los pagos de mensualidades hechos por Wompi.
