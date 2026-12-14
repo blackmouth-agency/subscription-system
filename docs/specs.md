@@ -55,9 +55,9 @@ Este MVP es una herramienta de **administración comercial y de cobros**. No es 
 
 **MVP-SOC-01.** Registrar socios comerciales con identificación, contacto, estado (activo/inactivo) y referencia de una cuenta receptora.  
 **MVP-SOC-02.** Asociar opcionalmente un socio comercial a una suscripción.  
-**MVP-SOC-03.** Definir una **comisión fija en COP por mensualidad efectivamente pagada**; las ventas directas tienen comisión de $0.  
+**MVP-SOC-03.** Definir una **comisión fija en COP por mensualidad efectivamente pagada**; las ventas directas tienen comisión de $0. En los **cobros únicos**, la comisión es un **porcentaje del importe** definido en el acuerdo del socio; el administrador asocia el socio al cobro en cualquier momento, y queda registrado quién lo hizo y cuándo (LACRE-13).  
 **MVP-SOC-04.** Registrar la duración del derecho a comisión: indefinida, temporal por número de mensualidades o única sobre el primer pago.  
-**MVP-SOC-05.** Identificar el receptor del **pago completo**: Blackmouth o el socio asociado.  
+**MVP-SOC-05.** Identificar el receptor del **pago completo**: Blackmouth o el socio asociado. En los cobros únicos el receptor es siempre Blackmouth.  
 **MVP-SOC-06.** Calcular para cada pago la atribución comercial: comisión del socio e ingreso de la agencia, contemplando descuentos y costos de la pasarela cuando corresponda.  
 **MVP-SOC-07.** Permitir cambios administrativos de comisión y receptor para cobros no pagados y futuros, conservando las condiciones históricas de pagos confirmados.  
 **MVP-SOC-08.** Mantener una única cuenta receptora activa de la agencia y una por socio, con posibilidad de actualizarla. Los cambios deberán aplicarse a los cobros pendientes y futuros cuando operativamente sea posible.
