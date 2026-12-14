@@ -18,8 +18,12 @@ Lo que un Cliente debe por un periodo de su **Suscripción**.
 _Avoid_: cuota, installment
 
 **Cobro único**:
-Pago de una sola vez que otro sistema le pide a Economía por una venta suya, por ejemplo un pedido de Lacre.
+Pago de una sola vez que se le cobra a un Cliente por una venta, por ejemplo un pedido de Lacre o la landing de un Proyecto.
 _Avoid_: charge, pago único
+
+**Origen**:
+Sistema o Producto digital por el que nace un **Cobro único**, por ejemplo Lacre o Servicios.
+_Avoid_: fuente
 
 **Pago**:
 Dinero recibido y confirmado que cubre **Mensualidades** o un **Cobro único**.
@@ -28,7 +32,7 @@ _Avoid_: transacción
 ### Socios y reparto
 
 **Acuerdo**:
-Condiciones pactadas con un Socio: su **Comisión**, cuánto dura y quién es el **Receptor**.
+Condiciones pactadas con un Socio: su **Comisión** (un valor fijo por **Mensualidad** o un porcentaje del **Cobro único**), cuánto dura y quién es el **Receptor**.
 _Avoid_: contrato
 
 **Receptor**:
@@ -39,7 +43,7 @@ _Avoid_: beneficiario
 Parte de un **Pago** que le corresponde al Socio según su **Acuerdo**.
 
 **Reparto**:
-División de un **Pago** entre la agencia y el Socio, que queda fija al confirmarse.
+División de un **Pago** entre la agencia y el Socio, registrada para auditoría. No mueve dinero: la entrega entre las partes se hace por fuera.
 _Avoid_: dispersión, atribución
 
 ### Acceso
