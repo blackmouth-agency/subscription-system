@@ -13,11 +13,14 @@ export const idempotencyHeaders = authHeaders.extend({
 
 export const idParam = z.object({ id: z.string().uuid() });
 
+// Correo de contacto válido (no vacío).
+export const contactEmail = z.string().trim().email().max(254);
+
 // Campos de contacto comunes a clients y partners.
 export const contactFields = {
   name: z.string().trim().min(1).max(100),
   contact_name: z.string().trim().max(100),
-  email: z.union([z.literal(""), z.string().trim().email().max(254)]),
+  email: z.union([z.literal(""), contactEmail]),
   phone: z.string().trim().max(30),
 };
 

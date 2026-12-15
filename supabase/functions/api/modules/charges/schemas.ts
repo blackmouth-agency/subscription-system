@@ -7,6 +7,7 @@ export const createCharge = z.object({
   amount: z.number().int().min(1500),
   currency: z.literal("COP").default("COP"),
 });
+export type CreateCharge = z.infer<typeof createCharge>;
 
 // Listado del portal admin (LACRE-8).
 export const listCharges = z.object({
@@ -18,3 +19,4 @@ export const listCharges = z.object({
   page: z.coerce.number().int().min(1).default(1),
   size: z.coerce.number().int().min(1).max(100).default(10),
 }).refine((q) => !q.from || !q.to || q.from <= q.to, { path: ["from"] });
+export type ListCharges = z.infer<typeof listCharges>;

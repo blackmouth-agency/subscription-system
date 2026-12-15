@@ -7,6 +7,7 @@ import {
   createPaymentLink,
   deactivatePaymentLink,
 } from "../../shared/wompi.ts";
+import type { CreateCharge, ListCharges } from "./schemas.ts";
 
 type Charge = {
   id: string;
@@ -112,13 +113,7 @@ async function ensureLink(db: SupabaseClient, charge: Charge) {
 // Crea el cobro (o devuelve el del pedido) y deja listo su enlace de Wompi.
 const authorizeAndCreate = factory.createMiddleware(async (c, next) => {
   const h = c.req.valid("header" as never) as Record<string, string>;
-  const body = c.req.valid("json" as never) as {
-    source: string;
-    external_order_id: string;
-    concept: string;
-    amount: number;
-    currency: string;
-  };
+  const body = c.req.valid("json" as never) as CreateCharge;
   const db = await roleDb(h.authorization, h.apikey, ["is_manager"]);
   const { data, error } = await db.rpc("create_charge", {
     p_source: body.source,
@@ -148,21 +143,11 @@ const authorizeAndRead = factory.createMiddleware(async (c, next) => {
   await next();
 });
 
-type ListQuery = {
-  status?: string;
-  source?: string;
-  q?: string;
-  from?: string;
-  to?: string;
-  page: number;
-  size: number;
-};
-
 // Portal admin (LACRE-8): solo admins. El Manager ve charges por RLS, así que
 // el rol se exige aquí; la RPC filtra, pagina y suma en la base.
 const authorizeAndList = factory.createMiddleware(async (c, next) => {
   const { authorization, apikey } = c.req.valid("header" as never);
-  const q = c.req.valid("query" as never) as ListQuery;
+  const q = c.req.valid("query" as never) as ListCharges;
   const db = await adminDb(authorization, apikey);
   const { data, error } = await db.rpc("list_charges", {
     p_status: q.status,

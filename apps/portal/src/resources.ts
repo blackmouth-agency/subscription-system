@@ -6,7 +6,8 @@ export type Product = {
   price: number;
 };
 
-export type Client = {
+// Campos comunes a clientes y socios.
+type Contact = {
   id: string;
   name: string;
   contact_name: string;
@@ -14,7 +15,9 @@ export type Client = {
   phone: string;
 };
 
-export type Partner = Client & {
+export type Client = Contact;
+
+export type Partner = Contact & {
   receiving_account: string;
   is_active: boolean;
 };
