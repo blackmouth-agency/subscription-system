@@ -103,13 +103,42 @@ function get(token: string, id: string) {
   });
 }
 
+const newEmail = () => `cliente-${crypto.randomUUID()}@test.local`;
+
 const order = (overrides: Record<string, unknown> = {}) => ({
   source: "lacre",
   external_order_id: `pedido-${crypto.randomUUID()}`,
   concept: "Sello personalizado",
   amount: 1500,
+  client: { name: "Ana Pérez", email: newEmail(), type: "natural" },
   ...overrides,
 });
+
+// Lo que ve el admin en el portal: el cobro en el listado y los Clientes.
+async function listedCharge(adminToken: string, orderId: string) {
+  const res = await app.request(
+    `/api/charges?${new URLSearchParams({ q: orderId })}`,
+    {
+      headers: {
+        apikey: publishableKey,
+        authorization: `Bearer ${adminToken}`,
+      },
+    },
+  );
+  assertEquals(res.status, 200);
+  const { rows } = await res.json();
+  assertEquals(rows.length, 1);
+  return rows[0];
+}
+
+async function clientsWithEmail(adminToken: string, email: string) {
+  const res = await app.request("/api/clients", {
+    headers: { apikey: publishableKey, authorization: `Bearer ${adminToken}` },
+  });
+  assertEquals(res.status, 200);
+  const rows: Record<string, string>[] = await res.json();
+  return rows.filter((c) => c.email.toLowerCase() === email.toLowerCase());
+}
 
 const countCharges = (orderId: string) =>
   withSql(async (sql) => {
@@ -160,8 +189,92 @@ Deno.test("crea un cobro pending con un enlace de Wompi y lo consulta", async ()
   });
 });
 
-Deno.test("rechaza importes bajos, otra moneda o sin clave válida", async () => {
+Deno.test("un cobro con un correo nuevo crea el Cliente y queda ligado a él", async () => {
   const token = await signInNewUser("managers");
+  const adminToken = await signInNewUser("admins");
+  await withWompi(async () => {
+    const email = newEmail();
+    const body = order({
+      client: { name: "Panadería La Espiga", email, type: "commercial" },
+    });
+    const res = await post(token, body, crypto.randomUUID());
+    assertEquals(res.status, 201);
+    await res.body?.cancel();
+
+    const [client] = await clientsWithEmail(adminToken, email);
+    assertEquals(
+      [client.name, client.email, client.type],
+      ["Panadería La Espiga", email, "commercial"],
+    );
+    const charge = await listedCharge(adminToken, body.external_order_id);
+    assertEquals(charge.client, {
+      id: client.id,
+      name: "Panadería La Espiga",
+      email,
+      type: "commercial",
+    });
+  });
+});
+
+Deno.test("el mismo correo con otras mayúsculas se liga al mismo Cliente", async () => {
+  const token = await signInNewUser("managers");
+  const adminToken = await signInNewUser("admins");
+  await withWompi(async () => {
+    const email = newEmail();
+    const first = order({
+      client: { name: "Ana Pérez", email, type: "natural" },
+    });
+    const second = order({
+      client: {
+        name: "Ana Pérez",
+        email: email.toUpperCase(),
+        type: "natural",
+      },
+    });
+    for (const body of [first, second]) {
+      const res = await post(token, body, crypto.randomUUID());
+      assertEquals(res.status, 201);
+      await res.body?.cancel();
+    }
+
+    const clients = await clientsWithEmail(adminToken, email);
+    assertEquals(clients.length, 1);
+    for (const body of [first, second]) {
+      const charge = await listedCharge(adminToken, body.external_order_id);
+      assertEquals(charge.client.id, clients[0].id);
+    }
+  });
+});
+
+Deno.test("un Cliente que ya existe no cambia de nombre ni de tipo", async () => {
+  const token = await signInNewUser("managers");
+  const adminToken = await signInNewUser("admins");
+  await withWompi(async () => {
+    const email = newEmail();
+    const first = order({
+      client: { name: "Panadería La Espiga", email, type: "commercial" },
+    });
+    const second = order({
+      client: { name: "Juan Gómez", email, type: "natural" },
+    });
+    for (const body of [first, second]) {
+      await (await post(token, body, crypto.randomUUID())).body?.cancel();
+    }
+
+    const [client] = await clientsWithEmail(adminToken, email);
+    assertEquals(
+      [client.name, client.type],
+      ["Panadería La Espiga", "commercial"],
+    );
+    const charge = await listedCharge(adminToken, second.external_order_id);
+    assertEquals(charge.client.name, "Panadería La Espiga");
+  });
+});
+
+Deno.test("rechaza importes bajos, otra moneda, sin clave válida o sin Cliente válido", async () => {
+  const token = await signInNewUser("managers");
+  const adminToken = await signInNewUser("admins");
+  const key = () => crypto.randomUUID();
   await withWompi(async (requests) => {
     const cases: [Record<string, unknown>, string | undefined][] = [
       [order({ amount: 1499 }), crypto.randomUUID()],
@@ -169,12 +282,30 @@ Deno.test("rechaza importes bajos, otra moneda o sin clave válida", async () =>
       [order({ amount: 2000.5 }), crypto.randomUUID()],
       [order(), undefined],
       [order(), "no-es-uuid"],
+      [order({ client: undefined }), crypto.randomUUID()],
+      [order({ client: { email: newEmail(), type: "natural" } }), key()],
+      [
+        order({ client: { name: " ", email: newEmail(), type: "natural" } }),
+        key(),
+      ],
+      [
+        order({ client: { name: "Ana", email: "ana@", type: "natural" } }),
+        key(),
+      ],
+      [
+        order({ client: { name: "Ana", email: newEmail(), type: "otro" } }),
+        key(),
+      ],
     ];
     for (const [body, key] of cases) {
       const res = await post(token, body, key);
       assertEquals(res.status, 400);
       await res.body?.cancel();
       assertEquals(await countCharges(body.external_order_id as string), 0);
+      const email = (body.client as { email?: string } | undefined)?.email;
+      if (email) {
+        assertEquals(await clientsWithEmail(adminToken, email), []);
+      }
     }
     assertEquals(requests.length, 0);
   });
@@ -221,6 +352,9 @@ Deno.test("la misma clave devuelve el original; con otros datos, 409", async () 
         { ...body, amount: 2000 },
         { ...body, concept: "Otro" },
         { ...body, external_order_id: `pedido-${crypto.randomUUID()}` },
+        { ...body, client: { ...body.client, email: newEmail() } },
+        { ...body, client: { ...body.client, name: "Otra" } },
+        { ...body, client: { ...body.client, type: "commercial" } },
       ]
     ) {
       const res = await post(token, changed, key);
@@ -266,6 +400,25 @@ Deno.test("otra clave para el mismo pedido: mismo cobro o 409", async () => {
     assertEquals(await (await get(token, first.id)).json(), first);
     assertEquals(await countCharges(body.external_order_id), 1);
     assertEquals(createdLinks(requests).length, 1);
+  });
+});
+
+Deno.test("dos cobros a la vez con un correo nuevo crean un solo Cliente", async () => {
+  const token = await signInNewUser("managers");
+  const adminToken = await signInNewUser("admins");
+  await withWompi(async () => {
+    const email = newEmail();
+    const client = { name: "Ana Pérez", email, type: "natural" };
+    const responses = await Promise.all(
+      [order({ client }), order({ client })].map((body) =>
+        post(token, body, crypto.randomUUID())
+      ),
+    );
+    for (const res of responses) {
+      assertEquals(res.status, 201);
+      await res.body?.cancel();
+    }
+    assertEquals((await clientsWithEmail(adminToken, email)).length, 1);
   });
 });
 

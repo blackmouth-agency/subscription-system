@@ -397,4 +397,6 @@ Deno.test("admin: lista los cobros únicos con sus datos", async () => {
   assertEquals(row.currency, "COP");
   assertEquals(row.status, "review");
   assertEquals(row.review_reason, "double_payment");
+  // Sembrado como los cobros anteriores a LACRE-11: sin Cliente.
+  assertEquals(row.client, null);
 });

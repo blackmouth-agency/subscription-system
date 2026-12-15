@@ -118,6 +118,7 @@ const authorizeAndCreate = factory.createMiddleware(async (c, next) => {
     concept: string;
     amount: number;
     currency: string;
+    client: { name: string; email: string; type: string };
   };
   const db = await roleDb(h.authorization, h.apikey, ["is_manager"]);
   const { data, error } = await db.rpc("create_charge", {
@@ -127,6 +128,9 @@ const authorizeAndCreate = factory.createMiddleware(async (c, next) => {
     p_amount: body.amount,
     p_currency: body.currency,
     p_idempotency_key: h["idempotency-key"],
+    p_client_name: body.client.name,
+    p_client_email: body.client.email,
+    p_client_type: body.client.type,
   });
   if (error) throw rpcError(error);
   const [{ charge_id, created }] = data as {

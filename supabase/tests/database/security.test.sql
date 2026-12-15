@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(62);
+select plan(65);
 
 select is_empty(
   $$ select c.relname::text
@@ -97,6 +97,16 @@ select function_privs_are('public', 'reconcile_wompi_transaction', array['jsonb'
   'anon', array[]::text[], 'anon no concilia');
 select function_privs_are('public', 'request_wompi_reconciliation', array[]::text[],
   'service_role', array[]::text[], 'solo pg_cron inicia la conciliación programada');
+-- Cobro único con su Cliente (LACRE-11): el Manager (lo exige adentro).
+select function_privs_are('public', 'create_charge',
+  array['text', 'text', 'text', 'integer', 'text', 'uuid', 'text', 'text', 'text'],
+  'authenticated', array['EXECUTE'], 'authenticated crea cobros si es manager');
+select function_privs_are('public', 'create_charge',
+  array['text', 'text', 'text', 'integer', 'text', 'uuid', 'text', 'text', 'text'],
+  'anon', array[]::text[], 'anon no crea cobros');
+select function_privs_are('public', 'find_or_create_charge_client',
+  array['text', 'text', 'text'], 'authenticated', array[]::text[],
+  'authenticated no crea Clientes sin pasar por create_charge()');
 -- Lecturas del portal admin (LACRE-8): security invoker, la RLS decide.
 select function_privs_are('public', 'list_charges',
   array['text', 'text', 'text', 'date', 'date', 'integer', 'integer'],

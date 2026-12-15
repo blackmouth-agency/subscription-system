@@ -50,6 +50,9 @@ Deno.test("un manager inicia sesión, crea un cobro único y lo consulta", async
     p_amount: 85000,
     p_currency: "COP",
     p_idempotency_key: crypto.randomUUID(),
+    p_client_name: "Ana Pérez",
+    p_client_email: `cliente-${crypto.randomUUID()}@test.local`,
+    p_client_type: "natural",
   });
   assertEquals(created.error, null);
   const [{ charge_id }] = created.data;

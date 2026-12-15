@@ -25,7 +25,7 @@ En local, `seed.sql` crea `lacre-manager@gmail.com` / `manager123` con el rol.
 
 API (función `api`, módulo `charges`), con la sesión de Lacre-Manager:
 
-- `POST /api/charges` con `Idempotency-Key` (uuid) y `{ source: "lacre", external_order_id, concept, amount, currency?: "COP" }`. Responde 201 si creó el cobro y 200 si devolvió uno existente, siempre con el enlace vigente. 400 si el importe es menor a $1.500, la moneda no es COP o falta la clave; 403 si no es Manager; 409 si la clave ya se usó con otros datos o el pedido ya tiene un cobro con otro importe, moneda o concepto; 502 si Wompi no creó el enlace (reintentar con la misma clave es seguro).
+- `POST /api/charges` con `Idempotency-Key` (uuid) y `{ source: "lacre", external_order_id, concept, amount, currency?: "COP", client: { name, email, type: "commercial" | "natural" } }` (`client` desde LACRE-11, ver abajo). Responde 201 si creó el cobro y 200 si devolvió uno existente, siempre con el enlace vigente. 400 si el importe es menor a $1.500, la moneda no es COP, falta la clave o el Cliente no trae nombre, correo válido y tipo; 403 si no es Manager; 409 si la clave ya se usó con otros datos o el pedido ya tiene un cobro con otro importe, moneda o concepto; 502 si Wompi no creó el enlace (reintentar con la misma clave es seguro).
 - `GET /api/charges/:id` (Manager o admin): `{ id, source, external_order_id, concept, amount, currency, status, created_at, link }`. `link` es `{ id, url, expires_at }` o `null` si no hay uno sin vencer o el cobro ya no está `pending`. El GET no renueva: renueva el siguiente POST.
 
 Base:
@@ -132,3 +132,22 @@ Pantalla `/admin/charges` («Cobros únicos» en la barra lateral), con el forma
 - Sin sesión, la API responde 400 por la validación de headers, como el resto de rutas.
 
 Pruebas: Deno (`charges-admin.test.ts`: permisos, filtros, búsqueda, páginas, totales, motivo, enlaces e intentos), pgTAP (permisos en `security.test.sql`) y Playwright (`charges.spec.ts`: lista, detalle y filtros). El estado vacío no tiene prueba: la base compartida siempre tiene cobros de otras pruebas.
+
+## Cliente de cada cobro único (LACRE-11)
+
+Quien crea el cobro envía el Cliente en `client: { name, email, type }` (`type`: `commercial` o `natural`, Cliente comercial o natural del glosario). Los tres son obligatorios; nombre vacío, correo inválido o tipo desconocido: 400 sin crear nada.
+
+- El Cliente se busca por correo sin distinguir mayúsculas (el más antiguo si hay varios) y se crea si no existe, sin Usuario, con el nombre, el correo (tal como llegó) y el tipo. Si ya existe no se le cambia nada.
+- Solo se busca o crea cuando el pedido no tiene cobro. Un pedido que ya lo tiene conserva su Cliente: otra `Idempotency-Key` con otro Cliente devuelve el mismo cobro (el «un cobro por pedido» no compara el Cliente). La misma clave con otro nombre, correo (sin mayúsculas) o tipo: 409, como cualquier otro dato.
+- Los cobros anteriores quedan sin Cliente (`client_id` nulo).
+- El portal admin muestra el Cliente (nombre y correo) en el listado y nombre, correo y tipo en el detalle; los anteriores dicen «Sin cliente». El listado de Clientes muestra el tipo.
+
+Base (`20261215100000_charge_clients.sql`):
+
+- `clients.type`: `commercial` (por defecto, así quedan los que ya existían) o `natural`. Índice sobre `lower(email)`, sin `unique`: entre los Clientes del admin puede haber correos repetidos.
+- `charges.client_id` (FK a `clients`, nulo en los anteriores) y `charge_requests.client_name`, `client_email`, `client_type` (nulos en las claves anteriores, que no se comparan por Cliente).
+- `create_charge(…, p_client_name, p_client_email, p_client_type)`: valida el Cliente (23514) y llama a `find_or_create_charge_client`, que toma un candado por correo (`pg_advisory_xact_lock`) para que dos cobros simultáneos no dupliquen el Cliente. Esa función no la ejecuta nadie de la API.
+- La `create_charge` de seis parámetros sigue para que la API anterior funcione si se revierte el despliegue; se borra en uno posterior.
+- `list_charges` devuelve en cada fila `client: { id, name, email, type }` o `null`. `get_charge` (respuesta del `POST` y del `GET /api/charges/:id`) no cambia: el Manager no ve `clients` por RLS.
+
+Pruebas: Deno (`charges.test.ts`: Cliente nuevo, mismo correo con otras mayúsculas, Cliente existente sin cambios, rechazos, idempotencia con otro Cliente, dos cobros simultáneos con un correo nuevo; `charges-admin.test.ts`: cobro anterior sin Cliente), pgTAP (`clients.test.sql` y permisos en `security.test.sql`) y Playwright (`charges.spec.ts` y `clients.spec.ts`).

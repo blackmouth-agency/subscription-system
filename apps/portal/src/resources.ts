@@ -1,3 +1,5 @@
+import type { ClientType } from "./design/types";
+
 // Filas que devuelve la API de cada recurso de administración.
 export type Product = {
   id: string;
@@ -6,7 +8,7 @@ export type Product = {
   price: number;
 };
 
-export type Client = {
+type Contact = {
   id: string;
   name: string;
   contact_name: string;
@@ -14,7 +16,9 @@ export type Client = {
   phone: string;
 };
 
-export type Partner = Client & {
+export type Client = Contact & { type: ClientType };
+
+export type Partner = Contact & {
   receiving_account: string;
   is_active: boolean;
 };

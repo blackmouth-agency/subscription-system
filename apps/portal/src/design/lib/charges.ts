@@ -27,6 +27,8 @@ export const reviewReasonLabels: Record<ReviewReason, string> = {
   double_payment: "Pago doble",
 };
 
+export const noClientLabel = "Sin cliente";
+
 export const sourceLabels: Record<string, string> = { lacre: "Lacre" };
 
 export const linkStateLabels: Record<ChargeLink["state"], string> = {
