@@ -141,6 +141,7 @@ Quien crea el cobro envía el Cliente en `client: { name, email, type }` (`type`
 - Solo se busca o crea cuando el pedido no tiene cobro. Un pedido que ya lo tiene conserva su Cliente: otra `Idempotency-Key` con otro Cliente devuelve el mismo cobro (el «un cobro por pedido» no compara el Cliente). La misma clave con otro nombre, correo (sin mayúsculas) o tipo: 409, como cualquier otro dato.
 - Los cobros anteriores y los que llegan sin `client` quedan sin Cliente (`client_id` nulo).
 - El detalle (`GET /api/charges/:id` y la respuesta del `POST`) trae `client: { name, email, type }` o `null`, también para el Manager.
+- El portal admin muestra el Cliente (nombre y correo) en el listado y nombre, correo y tipo en el detalle; los que no tienen dicen «Sin cliente». El listado de Clientes muestra el tipo. El admin todavía no elige ni cambia el tipo: sus Clientes quedan comerciales.
 
 Base (`20261215100000_charge_clients.sql` y `20261215110000_get_charge_client.sql`):
 
@@ -151,4 +152,4 @@ Base (`20261215100000_charge_clients.sql` y `20261215110000_get_charge_client.sq
 - `list_charges` devuelve en cada fila `client: { id, name, email, type }` o `null`.
 - `get_charge` trae el Cliente con `charge_client(charge_id)`: `security definer`, porque el Manager no ve `clients` por RLS; exige `is_manager()` o `is_admin()`, como las policies de select de `charges`.
 
-Pruebas: Deno (`charges.test.ts`: Cliente nuevo, mismo correo con otras mayúsculas, Cliente existente sin cambios, Cliente en el detalle, cobro sin Cliente, rechazos, idempotencia con otro Cliente, dos cobros simultáneos con un correo nuevo; `charges-admin.test.ts`: cobro anterior sin Cliente) y pgTAP (`charge_clients.test.sql`, `clients.test.sql` y permisos en `security.test.sql`).
+Pruebas: Deno (`charges.test.ts`: Cliente nuevo, mismo correo con otras mayúsculas, Cliente existente sin cambios, Cliente en el detalle, cobro sin Cliente, rechazos, idempotencia con otro Cliente, dos cobros simultáneos con un correo nuevo; `charges-admin.test.ts`: cobro anterior sin Cliente) pgTAP (`charge_clients.test.sql`, `clients.test.sql` y permisos en `security.test.sql`) y Playwright (`charges.spec.ts` y `clients.spec.ts`).

@@ -1,6 +1,7 @@
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { clientTypeLabels } from "../design/lib/clients";
 import RowMenu from "../design/molecules/RowMenu";
 import ClientModal, { type ClientData } from "../design/organisms/ClientModal";
 import ResourceList from "../design/organisms/ResourceList";
@@ -39,6 +40,7 @@ export default function ClientsPage({ accessToken }: { accessToken: string }) {
         searchOf={(c) => `${c.name} ${c.contact_name} ${c.email} ${c.phone}`}
         columns={[
           { header: "Nombre", cell: (c) => c.name },
+          { header: "Tipo", cell: (c) => clientTypeLabels[c.type] },
           { header: "Contacto", cell: (c) => c.contact_name },
           { header: "Correo", cell: (c) => c.email },
           { header: "Teléfono", cell: (c) => c.phone },

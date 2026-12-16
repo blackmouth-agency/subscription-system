@@ -32,6 +32,7 @@ type ListRow = {
   currency: string;
   status: Charge["status"];
   review_reason: Charge["reviewReason"];
+  client: Charge["client"];
   created_at: string;
 };
 
@@ -70,6 +71,11 @@ const toCharge = (r: ListRow): Charge => ({
   currency: r.currency,
   status: r.status,
   reviewReason: r.review_reason,
+  client: r.client && {
+    name: r.client.name,
+    email: r.client.email,
+    type: r.client.type,
+  },
   createdAt: r.created_at,
 });
 

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import {
   chargeStatusBadges,
   chargeStatusLabels,
+  noClientLabel,
   reviewReasonLabels,
   sourceLabels,
 } from "../lib/charges";
@@ -13,8 +14,9 @@ import ResourceTable from "./ResourceTable";
 
 const hint = "block text-minimo text-muted-foreground";
 
-// Tabla de cobros únicos: pedido y concepto, origen, fecha, importe y estado
-// (con el motivo si está en revisión). «Ver detalle» abre enlaces e intentos.
+// Tabla de cobros únicos: pedido y concepto, Cliente, origen, fecha, importe
+// y estado (con el motivo si está en revisión). «Ver detalle» abre enlaces e
+// intentos.
 export default function ChargesTable({
   rows,
   loading,
@@ -38,6 +40,18 @@ export default function ChargesTable({
               <small className={hint}>{c.concept}</small>
             </>
           ),
+        },
+        {
+          header: "Cliente",
+          cell: (c) =>
+            c.client ? (
+              <>
+                <span>{c.client.name}</span>
+                <small className={hint}>{c.client.email}</small>
+              </>
+            ) : (
+              <span className="text-tenue">{noClientLabel}</span>
+            ),
         },
         { header: "Origen", cell: (c) => sourceLabels[c.source] ?? c.source },
         {
