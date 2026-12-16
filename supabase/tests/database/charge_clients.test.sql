@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(22);
+select plan(26);
 
 -- LACRE-11: el Cliente de cada cobro único. Pedidos y correos propios para
 -- no chocar con los datos de otras pruebas.
@@ -168,6 +168,40 @@ select is_empty(
   $$ select 1 from public.clients
      where email in ('luis@cc.test', 'ana@cc.test') $$,
   'un pedido con cobro no busca ni crea el Cliente'
+);
+
+-- El detalle del cobro trae el Cliente, aunque el Manager no vea clients.
+set local role authenticated;
+select is(
+  (select public.get_charge(id) -> 'client' from public.charges
+     where external_order_id = 'cc-1'),
+  '{"name": "Panadería La Espiga", "email": "espiga@cc.test",
+    "type": "commercial"}'::jsonb,
+  'el Manager ve el Cliente en el detalle del cobro'
+);
+select is_empty(
+  $$ select 1 from public.clients $$,
+  'el Manager sigue sin ver la tabla de Clientes'
+);
+select is(
+  (select public.get_charge(id) -> 'client' from public.charges
+     where external_order_id = 'cc-3'),
+  'null'::jsonb,
+  'un cobro sin Cliente trae client nulo'
+);
+
+-- Sin rol de Manager ni de admin no se lee el Cliente de ningún cobro.
+reset role;
+insert into auth.users (id, email) values
+  ('44444444-4444-4444-4444-444444444444', 'nadie@test.local');
+create temp table cc1 as
+  select id from public.charges where external_order_id = 'cc-1';
+grant select on cc1 to authenticated;
+set local role authenticated;
+set local request.jwt.claims = '{"sub": "44444444-4444-4444-4444-444444444444", "role": "authenticated"}';
+select is(
+  public.charge_client((select id from cc1)), null,
+  'sin rol no se lee el Cliente de un cobro'
 );
 
 select * from finish();

@@ -7,7 +7,7 @@ import {
   createPaymentLink,
   deactivatePaymentLink,
 } from "../../shared/wompi.ts";
-import type { CreateCharge, ListCharges } from "./schemas.ts";
+import type { ChargeClient, CreateCharge, ListCharges } from "./schemas.ts";
 
 type Charge = {
   id: string;
@@ -15,6 +15,7 @@ type Charge = {
   concept: string;
   status: string;
   link: { id: string; url: string; expires_at: string } | null;
+  client: ChargeClient | null;
 };
 
 type Plan = {
@@ -122,6 +123,9 @@ const authorizeAndCreate = factory.createMiddleware(async (c, next) => {
     p_amount: body.amount,
     p_currency: body.currency,
     p_idempotency_key: h["idempotency-key"],
+    p_client_name: body.client?.name ?? null,
+    p_client_email: body.client?.email ?? null,
+    p_client_type: body.client?.type ?? null,
   });
   if (error) throw rpcError(error);
   const [{ charge_id, created }] = data as {
