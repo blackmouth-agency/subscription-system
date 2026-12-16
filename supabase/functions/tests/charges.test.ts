@@ -232,23 +232,6 @@ Deno.test("el Manager ve el Cliente en el detalle del cobro", async () => {
   });
 });
 
-// Compatibilidad: hasta que la API exija el Cliente, un pedido sin `client`
-// sigue creando el cobro, sin Cliente.
-Deno.test("un cobro sin Cliente se crea sin Cliente", async () => {
-  const token = await signInNewUser("managers");
-  const adminToken = await signInNewUser("admins");
-  await withWompi(async () => {
-    const body = order({ client: undefined });
-    const res = await post(token, body, crypto.randomUUID());
-    assertEquals(res.status, 201);
-    const charge = await res.json();
-    assertEquals(charge.client, null);
-    assertEquals((await (await get(token, charge.id)).json()).client, null);
-    const listed = await listedCharge(adminToken, body.external_order_id);
-    assertEquals(listed.client, null);
-  });
-});
-
 Deno.test("el mismo correo con otras mayúsculas se liga al mismo Cliente", async () => {
   const token = await signInNewUser("managers");
   const adminToken = await signInNewUser("admins");
@@ -304,7 +287,7 @@ Deno.test("un Cliente que ya existe no cambia de nombre ni de tipo", async () =>
   });
 });
 
-Deno.test("rechaza importes bajos, otra moneda, sin clave válida o con un Cliente inválido", async () => {
+Deno.test("rechaza importes bajos, otra moneda, sin clave válida o sin Cliente válido", async () => {
   const token = await signInNewUser("managers");
   const adminToken = await signInNewUser("admins");
   const key = () => crypto.randomUUID();
@@ -315,6 +298,7 @@ Deno.test("rechaza importes bajos, otra moneda, sin clave válida o con un Clien
       [order({ amount: 2000.5 }), crypto.randomUUID()],
       [order(), undefined],
       [order(), "no-es-uuid"],
+      [order({ client: undefined }), crypto.randomUUID()],
       [order({ client: { email: newEmail(), type: "natural" } }), key()],
       [
         order({ client: { name: " ", email: newEmail(), type: "natural" } }),

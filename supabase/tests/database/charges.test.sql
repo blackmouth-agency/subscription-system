@@ -23,7 +23,8 @@ set local request.jwt.claims = '{"sub": "33333333-3333-3333-3333-333333333333", 
 -- Crear: mínimo $1.500 y solo COP.
 select results_eq(
   $$ select created from public.create_charge('lacre', 'p-1', 'Sello', 1500,
-     'COP', 'aaaaaaaa-0000-0000-0000-000000000001') $$,
+     'COP', 'aaaaaaaa-0000-0000-0000-000000000001', 'Ana',
+     'ana@test.local', 'natural') $$,
   $$ values (true) $$,
   'crea un cobro de $1.500'
 );
@@ -33,12 +34,12 @@ select is(
 );
 select throws_ok(
   $$ select public.create_charge('lacre', 'p-2', 'Sello', 1499, 'COP',
-     gen_random_uuid()) $$,
+     gen_random_uuid(), 'Ana', 'ana@test.local', 'natural') $$,
   '23514', null, 'rechaza importes menores a $1.500'
 );
 select throws_ok(
   $$ select public.create_charge('lacre', 'p-2', 'Sello', 1500, 'USD',
-     gen_random_uuid()) $$,
+     gen_random_uuid(), 'Ana', 'ana@test.local', 'natural') $$,
   '23514', null, 'rechaza otra moneda'
 );
 select is_empty(
@@ -49,19 +50,22 @@ select is_empty(
 -- Misma clave: mismos datos, el original; otros datos, conflicto.
 select results_eq(
   $$ select charge_id, created from public.create_charge('lacre', 'p-1',
-     'Sello', 1500, 'COP', 'aaaaaaaa-0000-0000-0000-000000000001') $$,
+     'Sello', 1500, 'COP', 'aaaaaaaa-0000-0000-0000-000000000001', 'Ana',
+     'ana@test.local', 'natural') $$,
   $$ select id, false from public.charges where external_order_id = 'p-1' $$,
   'la misma clave y datos devuelven el cobro original'
 );
 select throws_ok(
   $$ select public.create_charge('lacre', 'p-1', 'Sello', 2000, 'COP',
-     'aaaaaaaa-0000-0000-0000-000000000001') $$,
+     'aaaaaaaa-0000-0000-0000-000000000001', 'Ana',
+     'ana@test.local', 'natural') $$,
   'P0001', 'La clave de idempotencia ya se usó con otros datos',
   'la misma clave con otro importe es conflicto'
 );
 select throws_ok(
   $$ select public.create_charge('lacre', 'p-9', 'Sello', 1500, 'COP',
-     'aaaaaaaa-0000-0000-0000-000000000001') $$,
+     'aaaaaaaa-0000-0000-0000-000000000001', 'Ana',
+     'ana@test.local', 'natural') $$,
   'P0001', 'La clave de idempotencia ya se usó con otros datos',
   'la misma clave para otro pedido es conflicto'
 );
@@ -73,19 +77,22 @@ select is_empty(
 -- Otra clave para el mismo pedido.
 select results_eq(
   $$ select charge_id, created from public.create_charge('lacre', 'p-1',
-     'Sello', 1500, 'COP', 'aaaaaaaa-0000-0000-0000-000000000002') $$,
+     'Sello', 1500, 'COP', 'aaaaaaaa-0000-0000-0000-000000000002', 'Ana',
+     'ana@test.local', 'natural') $$,
   $$ select id, false from public.charges where external_order_id = 'p-1' $$,
   'otra clave con los mismos datos devuelve el mismo cobro'
 );
 select throws_ok(
   $$ select public.create_charge('lacre', 'p-1', 'Otro', 1500, 'COP',
-     'aaaaaaaa-0000-0000-0000-000000000003') $$,
+     'aaaaaaaa-0000-0000-0000-000000000003', 'Ana',
+     'ana@test.local', 'natural') $$,
   'P0001', 'El pedido ya tiene un cobro con otros datos',
   'otra clave con otro concepto es conflicto'
 );
 select throws_ok(
   $$ select public.create_charge('lacre', 'p-1', 'Sello', 1600, 'COP',
-     'aaaaaaaa-0000-0000-0000-000000000003') $$,
+     'aaaaaaaa-0000-0000-0000-000000000003', 'Ana',
+     'ana@test.local', 'natural') $$,
   'P0001', 'El pedido ya tiene un cobro con otros datos',
   'otra clave con otro importe es conflicto'
 );
@@ -180,7 +187,7 @@ select results_eq(
 -- Si Wompi falla, la reserva queda fallida y se puede reintentar.
 create temp table created_3 as
   select * from public.create_charge('lacre', 'p-3', 'Sello', 1500, 'COP',
-    gen_random_uuid());
+    gen_random_uuid(), 'Ana', 'ana@test.local', 'natural');
 create temp table plan_3 as
   select public.prepare_charge_link(charge_id) as p from created_3;
 do $$ begin

@@ -15,15 +15,14 @@ export const chargeClient = z.object({
 });
 export type ChargeClient = z.infer<typeof chargeClient>;
 
-// Wompi no cobra menos de $1.500 y solo en COP. El Cliente es opcional hasta
-// que la API lo exija.
+// Wompi no cobra menos de $1.500 y solo en COP.
 export const createCharge = z.object({
   source: z.enum(["lacre"]),
   external_order_id: z.string().trim().min(1).max(100),
   concept: z.string().trim().min(1).max(200),
   amount: z.number().int().min(1500),
   currency: z.literal("COP").default("COP"),
-  client: chargeClient.optional(),
+  client: chargeClient,
 });
 export type CreateCharge = z.infer<typeof createCharge>;
 
