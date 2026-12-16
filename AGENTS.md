@@ -46,7 +46,7 @@
 - Líneas de máximo 80 caracteres, comentarios y textos incluidos (`npm run lint -w portal`, regla `@stylistic/max-len`). Formato con Prettier: `npm run format -w portal`.
 
 ## Historias del MVP
-- `docs/stories.md` lista las historias en orden; se implementa una a la vez, sin saltarse ninguna. Las que faltan (15 a 23) están en `docs/pending-stories.md`; antes de la 15 van LACRE-1 (cobros únicos de Lazefore) y LACRE-10 (Cliente, Servicios y Socio en los cobros únicos), definidas solo en Plane. Se apoya en `docs/specs.md` y `docs/qa.md`: las marcadas con ⚠ dependen de una pregunta abierta de `qa.md`.
+- `docs/stories.md` lista las historias en orden; se implementa una a la vez, sin saltarse ninguna. Las que faltan (15 a 23) están en `docs/pending-stories.md`; antes de la 15 van LACRE-1 (cobros únicos de Lacre, ya hecha; histórico en Plane) y #50 (Cliente, Servicios y Socio en los cobros únicos; antes LACRE-10), definidas como issues. Se apoya en `docs/specs.md` y `docs/qa.md`: las marcadas con ⚠ dependen de una pregunta abierta de `qa.md`.
 
 ## Commits
 - Conventional Commits en español, con `/sncommit`.
@@ -58,7 +58,7 @@
 
 ### Issue tracker
 
-Work items en Plane, proyecto LACRE, vía el MCP `mcp__plane`. See `docs/agents/issue-tracker.md`.
+GitHub Issues de este repo, vía `gh`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
