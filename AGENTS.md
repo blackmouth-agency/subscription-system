@@ -1,4 +1,5 @@
 # subscription-system
+- Reglas de la agencia en /mnt/shared/projects/BlackMouth-Agency/blackmouth/AGENTS.md (léelas primero si no están en tu contexto).
 - When reporting information to me, be extremely concise and sacrifice grammar for the sake of concision.
 
 ## Pruebas
