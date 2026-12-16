@@ -6,7 +6,30 @@
     "apps/*",
     "e2e"
   ],
+  "scripts": {
+    "prepare": "husky"
+  },
+  "commitlint": {
+    "extends": [
+      "@commitlint/config-conventional"
+    ],
+    "rules": {
+      "subject-case": [
+        0
+      ]
+    }
+  },
+  "lint-staged": {
+    "apps/portal/src/**": "prettier --write --ignore-unknown",
+    "apps/portal/**/*.{js,jsx,ts,tsx}": "oxlint -c apps/portal/.oxlintrc.json",
+    "supabase/functions/**/*.{ts,json}": "deno fmt --config supabase/functions/deno.json",
+    "supabase/functions/**/*.ts": "deno lint --config supabase/functions/deno.json"
+  },
   "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.0",
     "supabase": "^3.2.0"
   }
 }
