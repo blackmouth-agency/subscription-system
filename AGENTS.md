@@ -16,7 +16,7 @@
 
 - GitHub es la fuente de verdad de las historias (Issues del repo de cada
   sistema), del código, los PRs y la CI, vía `gh`. Infisical para la
-  configuración LOCAL. Plane está en migración a Issues: solo lectura.
+  configuración LOCAL. Plane está archivado (histórico).
 - Commits: Conventional Commits en español (skill `sncommit`), atómicos y en
   el orden en que se revisan.
 - Ante contradicciones, decisiones de producto o cambios de stack, servicios,
