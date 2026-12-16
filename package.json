@@ -12,7 +12,12 @@
   "commitlint": {
     "extends": [
       "@commitlint/config-conventional"
-    ]
+    ],
+    "rules": {
+      "subject-case": [
+        0
+      ]
+    }
   },
   "lint-staged": {
     "apps/portal/src/**": "prettier --write --ignore-unknown",
