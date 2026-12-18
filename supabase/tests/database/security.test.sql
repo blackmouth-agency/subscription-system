@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(67);
+select plan(74);
 
 select is_empty(
   $$ select c.relname::text
@@ -97,6 +97,23 @@ select function_privs_are('public', 'reconcile_wompi_transaction', array['jsonb'
   'anon', array[]::text[], 'anon no concilia');
 select function_privs_are('public', 'request_wompi_reconciliation', array[]::text[],
   'service_role', array[]::text[], 'solo pg_cron inicia la conciliación programada');
+-- Aviso de pago a Lacre (lacre#14): solo el despachador, con la llave secreta.
+select table_privs_are('public', 'charge_notifications', 'anon', array[]::text[],
+  'anon no tiene permisos sobre charge_notifications');
+select table_privs_are('public', 'charge_notifications', 'authenticated',
+  array['SELECT'], 'authenticated solo lee charge_notifications (el admin, por RLS)');
+select table_privs_are('public', 'charge_notifications', 'service_role',
+  array[]::text[], 'service_role no escribe avisos directamente');
+select function_privs_are('public', 'claim_charge_notifications', array['integer'],
+  'service_role', array['EXECUTE'], 'service_role reclama avisos');
+select function_privs_are('public', 'claim_charge_notifications', array['integer'],
+  'authenticated', array[]::text[], 'authenticated no reclama avisos');
+select function_privs_are('public', 'finish_charge_notification',
+  array['uuid', 'text'], 'authenticated', array[]::text[],
+  'authenticated no marca avisos');
+select function_privs_are('public', 'request_charge_notifications_dispatch',
+  array[]::text[], 'service_role', array[]::text[],
+  'solo pg_cron pide el despacho de los avisos');
 -- Cobro único con su Cliente (LACRE-11): el Manager (lo exige adentro).
 select function_privs_are('public', 'create_charge',
   array['text', 'text', 'text', 'integer', 'text', 'uuid', 'text', 'text', 'text'],
