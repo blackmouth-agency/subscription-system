@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(26);
+select plan(25);
 
 -- LACRE-11: el Cliente de cada cobro único. Pedidos y correos propios para
 -- no chocar con los datos de otras pruebas.
@@ -58,25 +58,32 @@ select is(
 );
 set local role authenticated;
 
--- El Cliente es opcional mientras la API no lo exija.
-select lives_ok(
-  $$ select public.create_charge('lacre', 'cc-3', 'Sello', 1500, 'COP',
-     'cccccccc-0000-0000-0000-000000000003', null, null, null) $$,
-  'crea un cobro sin Cliente'
-);
-select lives_ok(
-  $$ select public.create_charge('lacre', 'cc-4', 'Sello', 1500, 'COP',
-     'cccccccc-0000-0000-0000-000000000004') $$,
-  'la create_charge anterior sigue creando cobros'
-);
-
+-- Los cobros y las claves anteriores a LACRE-11 no tienen Cliente: se
+-- siembran como quedaron.
 reset role;
-select is(
-  (select count(*)::int from public.charges
-     where external_order_id in ('cc-3', 'cc-4') and client_id is null),
-  2, 'los cobros sin Cliente quedan con client_id nulo'
-);
+insert into public.charges (id, source, external_order_id, concept, amount,
+  currency, created_by)
+values
+  ('cccccccc-1111-0000-0000-000000000003', 'lacre', 'cc-3', 'Sello', 1500,
+   'COP', '33333333-3333-3333-3333-333333333333'),
+  ('cccccccc-1111-0000-0000-000000000004', 'lacre', 'cc-4', 'Sello', 1500,
+   'COP', '33333333-3333-3333-3333-333333333333');
+insert into public.charge_requests (idempotency_key, charge_id, source,
+  external_order_id, concept, amount, currency, created_by)
+values ('cccccccc-0000-0000-0000-000000000004',
+  'cccccccc-1111-0000-0000-000000000004', 'lacre', 'cc-4', 'Sello', 1500,
+  'COP', '33333333-3333-3333-3333-333333333333');
 set local role authenticated;
+
+-- El Cliente es obligatorio y la create_charge sin Cliente ya no existe.
+select throws_ok(
+  $$ select public.create_charge('lacre', 'cc-5', 'Sello', 1500, 'COP',
+     gen_random_uuid(), null, null, null) $$,
+  '23514', null, 'rechaza un cobro sin Cliente'
+);
+select hasnt_function('public', 'create_charge',
+  array['text', 'text', 'text', 'integer', 'text', 'uuid'],
+  'la create_charge sin Cliente ya no existe');
 
 -- Un Cliente incompleto o inválido se rechaza sin crear nada.
 select throws_ok(
@@ -140,7 +147,8 @@ select results_eq(
   'la misma clave y Cliente, con otras mayúsculas, devuelve el original'
 );
 
--- Una clave guardada sin Cliente no se compara por Cliente.
+-- Una clave guardada sin Cliente (anterior a LACRE-11) no se compara por
+-- Cliente.
 select results_eq(
   $$ select charge_id, created from public.create_charge('lacre', 'cc-4',
      'Sello', 1500, 'COP', 'cccccccc-0000-0000-0000-000000000004', 'Ana',
