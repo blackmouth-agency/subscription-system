@@ -7,6 +7,7 @@ import {
   createPaymentLink,
   deactivatePaymentLink,
 } from "../../shared/wompi.ts";
+import type { ChargeClient, CreateCharge, ListCharges } from "./schemas.ts";
 
 type Charge = {
   id: string;
@@ -14,6 +15,7 @@ type Charge = {
   concept: string;
   status: string;
   link: { id: string; url: string; expires_at: string } | null;
+  client: ChargeClient | null;
 };
 
 type Plan = {
@@ -112,13 +114,7 @@ async function ensureLink(db: SupabaseClient, charge: Charge) {
 // Crea el cobro (o devuelve el del pedido) y deja listo su enlace de Wompi.
 const authorizeAndCreate = factory.createMiddleware(async (c, next) => {
   const h = c.req.valid("header" as never) as Record<string, string>;
-  const body = c.req.valid("json" as never) as {
-    source: string;
-    external_order_id: string;
-    concept: string;
-    amount: number;
-    currency: string;
-  };
+  const body = c.req.valid("json" as never) as CreateCharge;
   const db = await roleDb(h.authorization, h.apikey, ["is_manager"]);
   const { data, error } = await db.rpc("create_charge", {
     p_source: body.source,
@@ -127,6 +123,9 @@ const authorizeAndCreate = factory.createMiddleware(async (c, next) => {
     p_amount: body.amount,
     p_currency: body.currency,
     p_idempotency_key: h["idempotency-key"],
+    p_client_name: body.client.name,
+    p_client_email: body.client.email,
+    p_client_type: body.client.type,
   });
   if (error) throw rpcError(error);
   const [{ charge_id, created }] = data as {
@@ -148,21 +147,11 @@ const authorizeAndRead = factory.createMiddleware(async (c, next) => {
   await next();
 });
 
-type ListQuery = {
-  status?: string;
-  source?: string;
-  q?: string;
-  from?: string;
-  to?: string;
-  page: number;
-  size: number;
-};
-
 // Portal admin (LACRE-8): solo admins. El Manager ve charges por RLS, así que
 // el rol se exige aquí; la RPC filtra, pagina y suma en la base.
 const authorizeAndList = factory.createMiddleware(async (c, next) => {
   const { authorization, apikey } = c.req.valid("header" as never);
-  const q = c.req.valid("query" as never) as ListQuery;
+  const q = c.req.valid("query" as never) as ListCharges;
   const db = await adminDb(authorization, apikey);
   const { data, error } = await db.rpc("list_charges", {
     p_status: q.status,

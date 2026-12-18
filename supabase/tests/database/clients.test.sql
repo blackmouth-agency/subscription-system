@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(8);
+select plan(10);
 
 insert into auth.users (id, email) values
   ('11111111-1111-1111-1111-111111111111', 'ana@test.local'),
@@ -25,6 +25,14 @@ select is(
 select throws_ok(
   $$ insert into public.clients (name) values ('') $$,
   '23514', null, 'rechaza nombre vacío'
+);
+select is(
+  (select type from public.clients), 'commercial',
+  'un cliente sin tipo es comercial'
+);
+select throws_ok(
+  $$ insert into public.clients (name, type) values ('Otro', 'otro') $$,
+  '23514', null, 'el tipo es comercial o natural'
 );
 
 set local request.jwt.claims = '{"sub": "22222222-2222-2222-2222-222222222222", "role": "authenticated"}';

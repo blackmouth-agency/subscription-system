@@ -1,4 +1,20 @@
 import { z } from "zod";
+import {
+  clientTypes,
+  contactEmail,
+  contactFields,
+} from "../../shared/schemas.ts";
+
+// El Cliente del cobro: se busca por correo y se crea si no existe
+// (LACRE-11). create_charge lo valida otra vez en SQL, porque se puede llamar
+// por PostgREST sin pasar por la API; las reglas de las dos deben coincidir.
+export const chargeClient = z.object({
+  name: contactFields.name,
+  email: contactEmail,
+  type: z.enum(clientTypes),
+});
+export type ChargeClient = z.infer<typeof chargeClient>;
+
 // Wompi no cobra menos de $1.500 y solo en COP.
 export const createCharge = z.object({
   source: z.enum(["lacre"]),
@@ -6,7 +22,9 @@ export const createCharge = z.object({
   concept: z.string().trim().min(1).max(200),
   amount: z.number().int().min(1500),
   currency: z.literal("COP").default("COP"),
+  client: chargeClient,
 });
+export type CreateCharge = z.infer<typeof createCharge>;
 
 // Listado del portal admin (LACRE-8).
 export const listCharges = z.object({
@@ -18,3 +36,4 @@ export const listCharges = z.object({
   page: z.coerce.number().int().min(1).default(1),
   size: z.coerce.number().int().min(1).max(100).default(10),
 }).refine((q) => !q.from || !q.to || q.from <= q.to, { path: ["from"] });
+export type ListCharges = z.infer<typeof listCharges>;
