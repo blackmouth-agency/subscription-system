@@ -135,7 +135,8 @@ async function dispatchNow() {
 
 const notificationOf = (chargeId: string) =>
   withSql(async (sql) => {
-    const [row] = await sql`select id, attempts, last_error, delivered_at
+    const [row] = await sql`select id, attempts, last_error, delivered_at,
+        failed_at, next_attempt_at
       from public.charge_notifications where charge_id = ${chargeId}`;
     return row;
   });
@@ -234,6 +235,30 @@ Deno.test("si Lacre no lo recibe, el aviso se reintenta hasta que llegue", async
     const [first, second] = forOrder(deliveries, charge.orderId);
     assertEquals(first.body.id, second.body.id);
   });
+});
+
+Deno.test("si Lacre lo rechaza (404 o 409), el aviso falla y no se reintenta", async () => {
+  for (const status of [404, 409]) {
+    const charge = await newCharge();
+    await approve(charge);
+    await withLacre(async (deliveries, respond) => {
+      respond(status);
+      const summary = await dispatchNow();
+      assert(summary.rejected >= 1);
+      const row = await notificationOf(charge.id);
+      assertEquals(
+        [row.attempts, row.last_error, row.delivered_at, row.next_attempt_at],
+        [1, `HTTP ${status}`, null, null],
+      );
+      assert(row.failed_at);
+
+      // Ni a su hora se vuelve a enviar.
+      respond(200);
+      await dispatchNow();
+      assertEquals(forOrder(deliveries, charge.orderId).length, 1);
+      assertEquals((await notificationOf(charge.id)).delivered_at, null);
+    });
+  }
 });
 
 Deno.test("si Lacre no responde, el error queda para reintentar", async () => {

@@ -13,6 +13,14 @@ const timeoutMs = 10_000;
 
 type Notification = { id: string; payload: unknown };
 
+// Lacre no conoce el pedido (404) o el monto no es su total (409): reintentar
+// no cambia nada.
+const finalStatuses = [404, 409];
+
+/** Resultado de un envío: `error` nulo si Lacre lo recibió; `final` si lo
+ * rechazó y no se reintenta. */
+type Sent = { error: string | null; final: boolean };
+
 const hex = (bytes: ArrayBuffer) =>
   [...new Uint8Array(bytes)]
     .map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -36,8 +44,12 @@ async function sign(secret: string, body: string) {
   return `t=${t},v1=${hex(mac)}`;
 }
 
-// Envía un aviso; devuelve null si Lacre respondió 2xx o el error.
-async function send(url: string, secret: string, n: Notification) {
+// Envía un aviso a Lacre.
+async function send(
+  url: string,
+  secret: string,
+  n: Notification,
+): Promise<Sent> {
   const body = JSON.stringify(n.payload);
   try {
     const res = await fetch(url, {
@@ -50,15 +62,20 @@ async function send(url: string, secret: string, n: Notification) {
       signal: AbortSignal.timeout(timeoutMs),
     });
     await res.body?.cancel();
-    return res.ok ? null : `HTTP ${res.status}`;
+    if (res.ok) return { error: null, final: false };
+    return {
+      error: `HTTP ${res.status}`,
+      final: finalStatuses.includes(res.status),
+    };
   } catch (e) {
-    return String(e).slice(0, 500);
+    return { error: String(e).slice(0, 500), final: false };
   }
 }
 
 // Reclama los avisos que tocan (claim_charge_notifications ya fija el
 // siguiente intento), los envía a Lacre y anota cada resultado. Un aviso que
-// falla se reintenta en el siguiente despacho que le toque.
+// falla se reintenta en el siguiente despacho que le toque, salvo que Lacre
+// lo rechace.
 async function dispatch(url: string, secret: string): Promise<Dispatch> {
   const db = serviceDb();
   const { data, error } = await db.rpc("claim_charge_notifications", {
@@ -66,18 +83,25 @@ async function dispatch(url: string, secret: string): Promise<Dispatch> {
   });
   if (error) throw rpcError(error);
   const claimed = data as Notification[];
-  const summary = { sent: claimed.length, delivered: 0, failed: 0 };
+  const summary = {
+    sent: claimed.length,
+    delivered: 0,
+    failed: 0,
+    rejected: 0,
+  };
   for (let i = 0; i < claimed.length; i += parallel) {
     await Promise.all(
       claimed.slice(i, i + parallel).map(async (n) => {
-        const failure = await send(url, secret, n);
+        const sent = await send(url, secret, n);
         const { error } = await db.rpc("finish_charge_notification", {
           p_id: n.id,
-          p_error: failure,
+          p_error: sent.error,
+          p_final: sent.final,
         });
         if (error) console.error(error);
-        if (failure) summary.failed++;
-        else summary.delivered++;
+        if (!sent.error) summary.delivered++;
+        else if (sent.final) summary.rejected++;
+        else summary.failed++;
       }),
     );
   }
