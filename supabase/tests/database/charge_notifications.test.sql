@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(25);
+select plan(29);
 
 -- Sin los cobros, eventos y avisos que dejan otras pruebas (se restauran con
 -- el rollback).
@@ -130,7 +130,7 @@ select ok(
 -- Un envío fallido queda para reintentar, cada vez más espaciado.
 set local role service_role;
 select public.finish_charge_notification(
-  current_setting('test.notification')::uuid, 'HTTP 500');
+  current_setting('test.notification')::uuid, 'HTTP 500', false);
 reset role;
 select is(
   (select last_error from public.charge_notifications), 'HTTP 500',
@@ -162,11 +162,43 @@ select ok(
   'los reintentos se espacian hasta una hora'
 );
 
+-- Lacre rechaza el aviso (404 o 409): falla definitiva, no se reintenta.
+set local role service_role;
+select public.finish_charge_notification(
+  current_setting('test.notification')::uuid, 'HTTP 404', true);
+reset role;
+select results_eq(
+  $$ select last_error, next_attempt_at, failed_at is not null,
+       delivered_at from public.charge_notifications $$,
+  $$ values ('HTTP 404', null::timestamptz, true, null::timestamptz) $$,
+  'un rechazo de Lacre queda como falla, sin siguiente intento'
+);
+set local role service_role;
+select is(
+  (select count(*) from public.claim_charge_notifications(10)), 0::bigint,
+  'un aviso fallido no se reclama'
+);
+reset role;
+do $$
+begin
+  perform vault.create_secret('http://kong:8000/functions/v1/', 'functions_url');
+  perform vault.create_secret('secreto-de-prueba', 'charge_notifications_secret');
+end $$;
+select is(public.request_charge_notifications_dispatch(), null,
+  'un aviso fallido no despierta al despachador');
+select throws_ok(
+  $$ update public.charge_notifications set next_attempt_at = now(),
+       failed_at = now() $$,
+  '23514', null, 'un aviso fallido no tiene siguiente intento'
+);
+update public.charge_notifications
+  set failed_at = null, last_error = null, next_attempt_at = now();
+
 -- Entregado: no se vuelve a enviar.
 update public.charge_notifications set next_attempt_at = now() - interval '1 second';
 set local role service_role;
 select public.finish_charge_notification(
-  current_setting('test.notification')::uuid, null);
+  current_setting('test.notification')::uuid, null, false);
 select is(
   (select count(*) from public.claim_charge_notifications(10)), 0::bigint,
   'un aviso entregado no se reclama'
@@ -197,11 +229,6 @@ reset role;
 select is((select count(*)::int from cron.job
   where jobname = 'dispatch-charge-notifications' and schedule = '* * * * *'),
   1, 'existe el job de los avisos');
-do $$
-begin
-  perform vault.create_secret('http://kong:8000/functions/v1/', 'functions_url');
-  perform vault.create_secret('secreto-de-prueba', 'charge_notifications_secret');
-end $$;
 select is(public.request_charge_notifications_dispatch(), null,
   'sin avisos pendientes no llama a nada');
 update public.charge_notifications

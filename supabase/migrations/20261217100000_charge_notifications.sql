@@ -1,8 +1,10 @@
 -- Aviso de pago a Lacre (lacre#14). Cuando un cobro único de Lacre pasa a
 -- paid queda, en la misma transacción, un aviso pendiente. Un despachador (la
 -- API, llamada cada minuto por pg_cron + pg_net) lo envía firmado a Lacre y
--- lo reintenta, cada vez más espaciado, hasta que Lacre responda 2xx. Lacre
--- procesa cada evento una sola vez (por su id).
+-- lo reintenta, cada vez más espaciado, hasta que Lacre responda 2xx. Si Lacre
+-- lo rechaza (404 pedido desconocido, 409 monto distinto) es una falla
+-- definitiva: no se reintenta y el admin la ve en la tabla. Lacre procesa cada
+-- evento una sola vez (por su id).
 
 create table public.charge_notifications (
   -- Es también el id del evento que recibe Lacre.
@@ -12,16 +14,21 @@ create table public.charge_notifications (
   payload jsonb not null,
   created_at timestamptz not null default now(),
   attempts integer not null default 0,
-  next_attempt_at timestamptz not null default now(),
+  -- Nulo cuando ya no se reintenta (entregado o fallido).
+  next_attempt_at timestamptz default now(),
   last_attempt_at timestamptz,
   last_error text,
-  delivered_at timestamptz
+  delivered_at timestamptz,
+  -- Lacre lo rechazó: falla definitiva, ver `last_error`.
+  failed_at timestamptz,
+  check (failed_at is null or (next_attempt_at is null
+    and delivered_at is null))
 );
 
 -- Los pendientes, en el orden en que tocan.
 create index charge_notifications_due_idx
   on public.charge_notifications (next_attempt_at)
-  where delivered_at is null;
+  where delivered_at is null and failed_at is null;
 create index charge_notifications_charge_idx
   on public.charge_notifications (charge_id);
 
@@ -83,7 +90,8 @@ begin
   return query
   with due as (
     select n.id from public.charge_notifications n
-    where n.delivered_at is null and n.next_attempt_at <= now()
+    where n.delivered_at is null and n.failed_at is null
+      and n.next_attempt_at <= now()
     order by n.next_attempt_at
     limit p_limit
     for update skip locked
@@ -99,14 +107,24 @@ begin
 end $$;
 
 -- Resultado de un envío: sin error, entregado; con error, queda para el
--- reintento ya fijado al reclamarlo.
-create function public.finish_charge_notification(p_id uuid, p_error text)
+-- reintento ya fijado al reclamarlo, salvo que sea definitivo (`p_final`,
+-- Lacre lo rechazó): entonces falla y no se reintenta.
+create function public.finish_charge_notification(
+  p_id uuid,
+  p_error text,
+  p_final boolean
+)
 returns void
 language sql security definer set search_path = '' as $$
   update public.charge_notifications
     set delivered_at = case when p_error is null then now() end,
+        failed_at = case when p_error is not null and p_final then now() end,
+        next_attempt_at = case
+          when p_error is null or p_final then null
+          else next_attempt_at
+        end,
         last_error = p_error
-    where id = p_id and delivered_at is null
+    where id = p_id and delivered_at is null and failed_at is null
 $$;
 
 revoke execute on function public.queue_charge_paid_notification()
@@ -115,11 +133,11 @@ revoke execute on function public.charge_notification_backoff(integer)
   from public, anon, authenticated, service_role;
 revoke execute on function public.claim_charge_notifications(integer)
   from public, anon, authenticated;
-revoke execute on function public.finish_charge_notification(uuid, text)
+revoke execute on function public.finish_charge_notification(uuid, text, boolean)
   from public, anon, authenticated;
 grant execute on function public.claim_charge_notifications(integer)
   to service_role;
-grant execute on function public.finish_charge_notification(uuid, text)
+grant execute on function public.finish_charge_notification(uuid, text, boolean)
   to service_role;
 
 -- Tarea de cada minuto: si hay avisos que tocan, pg_net llama a
@@ -134,7 +152,8 @@ declare
   secret text;
 begin
   if not exists (select 1 from public.charge_notifications
-      where delivered_at is null and next_attempt_at <= now()) then
+      where delivered_at is null and failed_at is null
+        and next_attempt_at <= now()) then
     return null;
   end if;
   select decrypted_secret into base_url from vault.decrypted_secrets

@@ -109,7 +109,7 @@ select function_privs_are('public', 'claim_charge_notifications', array['integer
 select function_privs_are('public', 'claim_charge_notifications', array['integer'],
   'authenticated', array[]::text[], 'authenticated no reclama avisos');
 select function_privs_are('public', 'finish_charge_notification',
-  array['uuid', 'text'], 'authenticated', array[]::text[],
+  array['uuid', 'text', 'boolean'], 'authenticated', array[]::text[],
   'authenticated no marca avisos');
 select function_privs_are('public', 'request_charge_notifications_dispatch',
   array[]::text[], 'service_role', array[]::text[],
