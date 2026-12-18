@@ -4,6 +4,7 @@ import { assert, assertEquals, assertNotEquals } from "@std/assert";
 import { createClient } from "@supabase/supabase-js";
 import postgres from "postgres";
 import app from "../api/index.ts";
+import { wompiChecksum } from "../_shared/wompi-signature.ts";
 
 const apiUrl = Deno.env.get("API_URL")!;
 const publishableKey = Deno.env.get("PUBLISHABLE_KEY")!;
@@ -12,6 +13,10 @@ const admin = createClient(apiUrl, Deno.env.get("SECRET_KEY")!, noSession);
 
 Deno.env.set("SUPABASE_URL", apiUrl);
 Deno.env.set("WOMPI_PRIVATE_KEY", "prv_test_simulado");
+// El webhook de Wompi (LACRE-6), para los rechazos y anulaciones.
+const wompiEventsSecret = "test_events_simulado";
+Deno.env.set("WOMPI_EVENTS_SECRET", wompiEventsSecret);
+Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", Deno.env.get("SERVICE_ROLE_KEY")!);
 
 async function withSql<T>(fn: (sql: postgres.Sql) => Promise<T>) {
   const sql = postgres(Deno.env.get("DB_URL")!, { onnotice: () => {} });
@@ -511,6 +516,86 @@ Deno.test("no renueva el enlace de un cobro paid o review", async () => {
       assertEquals(charge.link, null);
     }
     assertEquals(createdLinks(requests).length, 2);
+  });
+});
+
+// Wompi avisa el resultado de una transacción sobre el enlace `linkUrl`.
+async function wompiEvent(
+  linkUrl: string,
+  transactionId: string,
+  status: string,
+  amount: number,
+) {
+  const event = {
+    event: "transaction.updated",
+    data: {
+      transaction: {
+        id: transactionId,
+        status,
+        amount_in_cents: amount * 100,
+        currency: "COP",
+        payment_link_id: linkUrl.split("/").pop(),
+        reference: `${transactionId}_ref`,
+        payment_method_type: "CARD",
+      },
+    },
+    signature: {
+      properties: ["transaction.id", "transaction.status"],
+      checksum: "",
+    },
+    timestamp: Math.floor(Date.now() / 1000),
+  };
+  event.signature.checksum = await wompiChecksum(event, wompiEventsSecret);
+  const res = await app.request("/api/wompi/events", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(event),
+  });
+  assertEquals(res.status, 200);
+  await res.body?.cancel();
+}
+
+// Lacre reintenta el pago de un pedido con la misma clave (lacre#14).
+Deno.test("tras un pago rechazado o anulado, la misma clave da un enlace para reintentar", async () => {
+  const token = await signInNewUser("managers");
+  await withWompi(async (requests) => {
+    // DECLINED y ERROR: Wompi sigue aceptando el enlace de un solo uso hasta
+    // un pago aprobado, así que se entrega el mismo mientras esté vigente.
+    for (const status of ["DECLINED", "ERROR"]) {
+      const key = crypto.randomUUID();
+      const body = order();
+      const first = await (await post(token, body, key)).json();
+      await wompiEvent(
+        first.link.url,
+        `tx-${crypto.randomUUID()}`,
+        status,
+        1500,
+      );
+
+      const res = await post(token, body, key);
+      assertEquals(res.status, 200);
+      const retry = await res.json();
+      assertEquals(retry.status, "pending");
+      assertEquals(retry.link.url, first.link.url);
+      assert(new Date(retry.link.expires_at).getTime() > Date.now());
+    }
+    assertEquals(createdLinks(requests).length, 2);
+
+    // VOIDED del pago: el enlace pagado ya no sirve; se crea uno nuevo.
+    const key = crypto.randomUUID();
+    const body = order();
+    const first = await (await post(token, body, key)).json();
+    const paid = `tx-${crypto.randomUUID()}`;
+    await wompiEvent(first.link.url, paid, "APPROVED", 1500);
+    await wompiEvent(first.link.url, paid, "VOIDED", 1500);
+
+    const res = await post(token, body, key);
+    assertEquals(res.status, 200);
+    const retry = await res.json();
+    assertEquals(retry.status, "pending");
+    assertNotEquals(retry.link, null);
+    assertNotEquals(retry.link.url, first.link.url);
+    assertEquals(createdLinks(requests).length, 4);
   });
 });
 
