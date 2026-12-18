@@ -11,9 +11,11 @@ import {
   linkStateBadges,
   linkStateLabels,
   methodLabels,
+  noClientLabel,
   reviewReasonLabels,
   sourceLabels,
 } from "../lib/charges";
+import { clientTypeLabels } from "../lib/clients";
 import { formatCop, formatDateTime } from "../lib/format";
 import DataList from "../molecules/DataList";
 import type { Charge, ChargeAttempt, ChargeLink } from "../types";
@@ -138,6 +140,16 @@ export default function ChargeActivityModal({
         <DataList
           items={[
             { term: "Concepto", value: charge.concept },
+            ...(charge.client
+              ? [
+                  { term: "Cliente", value: charge.client.name },
+                  { term: "Correo", value: charge.client.email },
+                  {
+                    term: "Tipo de cliente",
+                    value: clientTypeLabels[charge.client.type],
+                  },
+                ]
+              : [{ term: "Cliente", value: noClientLabel }]),
             {
               term: "Origen",
               value: sourceLabels[charge.source] ?? charge.source,

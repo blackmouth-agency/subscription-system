@@ -40,7 +40,7 @@ select is(public.is_admin(), false, 'un manager no pasa is_admin()');
 
 select lives_ok(
   $$ select public.create_charge('lacre', 'pedido-1', 'Sello personalizado',
-     85000, 'COP', gen_random_uuid()) $$,
+     85000, 'COP', gen_random_uuid(), 'Ana', 'ana@test.local', 'natural') $$,
   'un manager crea un cobro único'
 );
 select results_eq(
@@ -52,7 +52,7 @@ select results_eq(
 );
 select throws_ok(
   $$ select public.create_charge('lacre', 'pedido-1', 'Otro', 85000, 'COP',
-     gen_random_uuid()) $$,
+     gen_random_uuid(), 'Ana', 'ana@test.local', 'natural') $$,
   'P0001', 'El pedido ya tiene un cobro con otros datos',
   'un pedido tiene como máximo un cobro'
 );
@@ -129,7 +129,7 @@ select is_empty('select * from public.managers', 'una cuenta sin el rol no ve a 
 select is_empty('select * from public.charges', 'una cuenta sin el rol no ve cobros únicos');
 select throws_ok(
   $$ select public.create_charge('lacre', 'pedido-3', 'Sello', 85000, 'COP',
-     gen_random_uuid()) $$,
+     gen_random_uuid(), 'Ana', 'ana@test.local', 'natural') $$,
   '42501', null, 'una cuenta sin el rol no crea cobros únicos'
 );
 select throws_ok(
@@ -143,7 +143,7 @@ set local request.jwt.claims = '{"sub": "11111111-1111-1111-1111-111111111111", 
 select is((select count(*)::int from public.charges), 1, 'un admin ve los cobros únicos');
 select throws_ok(
   $$ select public.create_charge('lacre', 'pedido-4', 'Sello', 85000, 'COP',
-     gen_random_uuid()) $$,
+     gen_random_uuid(), 'Ana', 'ana@test.local', 'natural') $$,
   '42501', null, 'un admin no crea cobros únicos'
 );
 

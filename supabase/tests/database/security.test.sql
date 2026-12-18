@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(62);
+select plan(67);
 
 select is_empty(
   $$ select c.relname::text
@@ -97,6 +97,21 @@ select function_privs_are('public', 'reconcile_wompi_transaction', array['jsonb'
   'anon', array[]::text[], 'anon no concilia');
 select function_privs_are('public', 'request_wompi_reconciliation', array[]::text[],
   'service_role', array[]::text[], 'solo pg_cron inicia la conciliación programada');
+-- Cobro único con su Cliente (LACRE-11): el Manager (lo exige adentro).
+select function_privs_are('public', 'create_charge',
+  array['text', 'text', 'text', 'integer', 'text', 'uuid', 'text', 'text', 'text'],
+  'authenticated', array['EXECUTE'], 'authenticated crea cobros si es manager');
+select function_privs_are('public', 'create_charge',
+  array['text', 'text', 'text', 'integer', 'text', 'uuid', 'text', 'text', 'text'],
+  'anon', array[]::text[], 'anon no crea cobros');
+select function_privs_are('public', 'find_or_create_charge_client',
+  array['text', 'text', 'text'], 'authenticated', array[]::text[],
+  'authenticated no crea Clientes sin pasar por create_charge()');
+-- El Cliente del detalle del cobro (LACRE-11): la función exige el rol.
+select function_privs_are('public', 'charge_client', array['uuid'],
+  'authenticated', array['EXECUTE'], 'authenticated lee el Cliente si ve el cobro');
+select function_privs_are('public', 'charge_client', array['uuid'],
+  'anon', array[]::text[], 'anon no lee el Cliente de los cobros');
 -- Lecturas del portal admin (LACRE-8): security invoker, la RLS decide.
 select function_privs_are('public', 'list_charges',
   array['text', 'text', 'text', 'date', 'date', 'integer', 'integer'],
@@ -140,7 +155,8 @@ select table_privs_are('public', 'profiles', 'service_role', array[]::text[],
 
 -- Una función security definer corre con los permisos de su dueño: nadie de la API la ejecuta.
 -- Excepciones: register_payment, que la API llama con el JWT y exige is_admin() adentro,
--- las de cobros únicos, que exigen is_manager() adentro, y la conciliación de Wompi,
+-- las de cobros únicos, que exigen is_manager() adentro (charge_client, is_manager() o
+-- is_admin()), y la conciliación de Wompi,
 -- que exige is_admin() o la llave secreta adentro.
 select is_empty(
   $$ select p.proname::text
@@ -150,7 +166,8 @@ select is_empty(
        and p.prosecdef
        and p.proname not in ('register_payment', 'create_charge',
          'prepare_charge_link', 'finish_charge_link',
-         'confirm_charge_links_deactivated', 'reconcile_wompi_transaction')
+         'confirm_charge_links_deactivated', 'reconcile_wompi_transaction',
+         'charge_client')
        and (has_function_privilege('anon', p.oid, 'execute')
          or has_function_privilege('authenticated', p.oid, 'execute')) $$,
   'anon y authenticated no ejecutan funciones security definer de public'
