@@ -4,6 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { verifyWompiEvent } from "../../../_shared/wompi-signature.ts";
 import { adminDb, serviceDb } from "../../shared/admin-db.ts";
 import { internalError, rpcError } from "../../shared/errors.ts";
+import { sameSecret } from "../../shared/secrets.ts";
 import { listTransactions } from "../../shared/wompi.ts";
 import {
   type ReconcileRange,
@@ -151,16 +152,6 @@ const authorizeAndReconcile = factory.createMiddleware(async (c, next) => {
   c.set("reconciliation", await reconcile(db, range));
   await next();
 });
-
-// Compara sin filtrar por tiempo cuánto del secreto coincide.
-async function sameSecret(a: string, b: string) {
-  const digest = async (s: string) =>
-    new Uint8Array(
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)),
-    );
-  const [x, y] = await Promise.all([digest(a), digest(b)]);
-  return x.reduce((diff, byte, i) => diff | (byte ^ y[i]), 0) === 0;
-}
 
 // Tarea diaria: llega de pg_cron por pg_net, sin usuario. La autoriza el
 // secreto compartido WOMPI_RECONCILE_SECRET (el mismo que guarda Vault) y

@@ -153,3 +153,31 @@ Base (`20261215100000_charge_clients.sql`, `20261215110000_get_charge_client.sql
 - `get_charge` trae el Cliente con `charge_client(charge_id)`: `security definer`, porque el Manager no ve `clients` por RLS; exige `is_manager()` o `is_admin()`, como las policies de select de `charges`.
 
 Pruebas: Deno (`charges.test.ts`: Cliente nuevo, mismo correo con otras mayúsculas, Cliente existente sin cambios, Cliente en el detalle, rechazos (también sin `client`), idempotencia con otro Cliente, dos cobros simultáneos con un correo nuevo; `charges-admin.test.ts`: cobro anterior sin Cliente), pgTAP (`charge_clients.test.sql`, `clients.test.sql` y permisos en `security.test.sql`) y Playwright (`charges.spec.ts` y `clients.spec.ts`).
+
+## Aviso de pago a Lacre (lacre#14)
+
+Cuando un cobro único de `source = 'lacre'` pasa a `paid` (por el webhook o la conciliación), Economía le avisa a Lacre. El aviso se guarda en la misma transacción que el pago y se reintenta hasta que Lacre lo reciba; Lacre procesa cada evento una sola vez por su `id`.
+
+- `charge_notifications`: un aviso por cada paso a `paid` (volver a pagar tras un `VOIDED` deja otro, con otro evento). Lo crea el trigger `charges_paid_notification`; el `id` es también el del evento. Guarda el `payload`, los intentos (`attempts`, `last_attempt_at`, `last_error`), cuándo toca el siguiente (`next_attempt_at`) y `delivered_at`. Solo el admin lo lee; nadie escribe por la API. Un cobro en `review` o una anulación no avisan.
+- Evento: `{ id, type: "charge.paid", created_at, data: { charge_id, source, external_order_id, amount, currency } }`.
+- Despacho: el job `dispatch-charge-notifications` de `pg_cron` corre cada minuto y llama a `request_charge_notifications_dispatch()`, que solo si hay avisos que tocan hace por `pg_net` el `POST /api/charge-notifications/dispatch` con el header `x-dispatch-secret` leído de Vault (400 sin header, 401 si no coincide, 500 si la función no tiene su configuración). La API reclama hasta 50 avisos (`claim_charge_notifications`, que cuenta el intento y fija ya el siguiente, así no se envían dos veces a la vez), los envía a `LACRE_EVENTS_URL` y anota cada resultado (`finish_charge_notification`). Responde `{ sent, delivered, failed }`.
+- Firma: header `x-economia-signature: t=<segundos unix>,v1=<HMAC-SHA256 en hex de "<t>.<cuerpo>">` con `LACRE_EVENTS_SECRET`. Cada intento se firma de nuevo.
+- Recibido = Lacre responde 2xx en menos de 10 s. Cualquier otra respuesta o error queda en `last_error` y se reintenta a los 1, 2, 4… minutos, hasta una vez por hora, sin límite de intentos.
+
+Configuración en cada ambiente:
+
+| Dónde | Nombre | Valor |
+|---|---|---|
+| Secreto de la función `api` | `CHARGE_NOTIFICATIONS_SECRET` | Un valor largo al azar (`openssl rand -hex 32`) |
+| Vault | `charge_notifications_secret` | El mismo valor |
+| Vault | `functions_url` | El mismo de la conciliación (LACRE-7) |
+| Secreto de la función `api` | `LACRE_EVENTS_URL` | `https://<ref de Lacre>.supabase.co/functions/v1/api/payments/events` |
+| Secreto de la función `api` | `LACRE_EVENTS_SECRET` | Un valor largo al azar; el mismo que `ECONOMIA_EVENTS_SECRET` de Lacre |
+
+```sql
+select vault.create_secret('<secreto>', 'charge_notifications_secret');
+```
+
+En la nube: `npx supabase secrets set CHARGE_NOTIFICATIONS_SECRET=… LACRE_EVENTS_URL=… LACRE_EVENTS_SECRET=… --project-ref <ref>` y el `vault.create_secret` en el SQL Editor. Para ver los pendientes: `select * from charge_notifications where delivered_at is null`.
+
+Pruebas: pgTAP (`charge_notifications.test.sql` y permisos en `security.test.sql`) y Deno (`charge-notifications.test.ts`, con un Lacre simulado: secreto del despacho, aviso firmado entregado una vez, reintento tras un 500, Lacre caído y falta de configuración).
