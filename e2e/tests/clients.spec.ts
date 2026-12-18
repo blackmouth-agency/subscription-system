@@ -8,6 +8,7 @@ test("el admin crea un cliente, lo edita y ve el cambio", async ({ page }) => {
 
   const row = await findRow(page, "clientes", name);
   await expect(row).toContainText("Laura");
+  await expect(row).toContainText("Comercial");
 
   await rowAction(page, row, "Editar");
   const dialog = page.getByRole("dialog");

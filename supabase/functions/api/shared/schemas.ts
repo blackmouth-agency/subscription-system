@@ -16,6 +16,10 @@ export const idParam = z.object({ id: z.string().uuid() });
 // Correo de contacto válido (no vacío).
 export const contactEmail = z.string().trim().email().max(254);
 
+// Tipos de Cliente: comercial (empresa) o natural (persona). En la base los
+// repiten el check de clients.type y la validación de create_charge.
+export const clientTypes = ["commercial", "natural"] as const;
+
 // Campos de contacto comunes a clients y partners.
 export const contactFields = {
   name: z.string().trim().min(1).max(100),

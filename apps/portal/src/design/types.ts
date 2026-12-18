@@ -42,6 +42,16 @@ export type ChargeStatus = "pending" | "paid" | "review";
 export type ReviewReason =
   "amount_mismatch" | "currency_mismatch" | "double_payment";
 
+export type ClientType = "commercial" | "natural";
+
+// Cliente del cobro único; null en los que no tienen (los anteriores a
+// LACRE-11).
+export type ChargeClient = {
+  name: string;
+  email: string;
+  type: ClientType;
+};
+
 export type Charge = {
   id: string;
   source: string;
@@ -51,6 +61,7 @@ export type Charge = {
   currency: string;
   status: ChargeStatus;
   reviewReason: ReviewReason | null;
+  client: ChargeClient | null;
   // ISO con hora
   createdAt: string;
 };
