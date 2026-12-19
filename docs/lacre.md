@@ -158,19 +158,21 @@ Pruebas: Deno (`charges.test.ts`: Cliente nuevo, mismo correo con otras mayúscu
 
 Al terminar el pago, Wompi devuelve al cliente a la URL que pidió el sistema de origen (`redirect_url` del payment link, opcional en la [documentación de Wompi](https://docs.wompi.co/docs/colombia/links-de-pago/)). Sin ella el cliente se queda en la página de Wompi.
 
-- `POST /api/charges` acepta `redirect_url` (opcional, máx. 2000 caracteres). Lacre envía `<LACRE_PANEL_URL>/reserva/<pedido>` para el pedido y `<LACRE_PANEL_URL>/ajuste/<id>` para un Cobro de ajuste.
-- Solo se acepta si es `https` (o `http` en `127.0.0.1`/`localhost`, para local), sin usuario ni clave, y su origen (esquema, host y puerto) está entre los permitidos para el `source`. Otra URL: 400 sin crear nada. Así nadie usa Economía para redirigir a otro sitio.
+- `POST /api/charges` acepta `redirect_url` (opcional, máx. 2000 caracteres). Lacre envía `<LACRE_PANEL_URL>/reserva/<pedido>` para el pedido y `<LACRE_PANEL_URL>/ajuste/<id>` para un cobro de ajuste.
+- La API la normaliza (`URL.href`: host en minúsculas, sin el puerto por defecto, `\` como `/`) y la guarda así. Solo se acepta si es `https` (o `http` en `127.0.0.1`/`localhost`, para local), sin usuario ni clave, y su origen (esquema, host y puerto) está en `charge_redirect_origins` para el `source`. Otra URL: 400 sin crear nada. Así nadie usa Economía para redirigir a otro sitio.
+- La revisión la hace `create_charge` (23514), no la API: también protege a quien llame la RPC por PostgREST. La API solo exige que sea una URL.
 - El cobro guarda la URL y cada enlace la copia (`charges.redirect_url`, `charge_links.redirect_url`): un enlace renovado conserva la misma. Otra `Idempotency-Key` para el mismo pedido con otra URL devuelve el mismo cobro con su URL original (el «un cobro por pedido» no la compara).
-- Idempotencia: la URL es un dato más. La misma clave con otra URL, o con URL cuando se guardó sin ella (o al revés): 409. Las claves guardadas antes de este cambio (`charge_requests.compares_redirect_url = false`) no se comparan por URL, porque Lacre reintenta con el id del pedido para renovar el enlace; sus cobros siguen sin URL.
+- Idempotencia: la URL es un dato más (`charge_request_matches`). La misma clave con otra URL, o con URL cuando se guardó sin ella (o al revés): 409. Las claves guardadas antes de este cambio (`charge_requests.compares_redirect_url = false`) no se comparan por URL, porque Lacre reintenta con el id del pedido para renovar el enlace; sus cobros siguen sin URL.
 - La respuesta del `POST` y el `GET` no cambian. El regreso a la URL no confirma el pago: el estado lo da el webhook (`GET /api/charges/:id`). No está probado contra el sandbox qué parámetros añade Wompi a la URL; no hay que depender de ellos.
-- `create_charge(…, p_redirect_url default null)` vuelve a validar el formato (23514) con `is_valid_redirect_url`, porque se puede llamar por PostgREST; los orígenes permitidos solo los conoce la API. La `create_charge` de nueve parámetros se borró; la API anterior sigue funcionando porque no envía `p_redirect_url`.
+- `create_charge(…, p_redirect_url default null)` reemplaza a la de nueve parámetros, que se borra en la misma migración (excepción a «agregar y borrar en otro despliegue»: las dos firmas a la vez serían ambiguas). La API anterior sigue funcionando porque llama por nombre y no envía `p_redirect_url`.
 
-Variable de la función `api`:
+Orígenes permitidos (`charge_redirect_origins`, RLS sin permisos para `anon` ni `authenticated`): solo por SQL, como los roles. En local, `seed.sql` pone `http://127.0.0.1:5173` y `http://localhost:5173`. En la nube, con el panel de Lacre:
 
-| Variable | Valor |
-|---|---|
-| `CHARGE_REDIRECT_ORIGINS` | JSON con los orígenes permitidos por `source`, p. ej. `{"lacre":["https://<panel de Lacre>"]}`. Sin ella no se acepta ninguna URL (400); mal formada, 500. En local, p. ej. `{"lacre":["http://127.0.0.1:5173","http://localhost:5173"]}` |
+```sql
+insert into public.charge_redirect_origins (source, origin)
+values ('lacre', 'https://<panel de Lacre>');
+```
 
-En la nube: `npx supabase secrets set CHARGE_REDIRECT_ORIGINS='{"lacre":["https://…"]}' --remote=<ref> --yes` (no es un secreto, pero va con los demás de la función). En local va en `supabase/functions/.env`.
+El origen va sin barra final, con el host en minúsculas y sin el puerto por defecto (un `check` lo exige). Sin orígenes no se acepta ninguna URL.
 
-Pruebas: pgTAP (`charge_redirect.test.sql` y permisos en `security.test.sql`) y Deno (`charges.test.ts`: Wompi simulado recibe la URL, renovación con la misma URL, sin URL, `http` local, URLs no permitidas o sin la variable, e idempotencia).
+Pruebas: pgTAP (`charge_redirect.test.sql` y permisos en `security.test.sql`) y Deno (`charges.test.ts`: Wompi simulado recibe la URL, renovación con la misma URL, sin URL, `http` local, URL normalizada, URLs no permitidas e idempotencia).
