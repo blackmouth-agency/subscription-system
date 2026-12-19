@@ -7,9 +7,23 @@
 -- La API anterior sigue funcionando: llama a create_charge con nombres y sin
 -- p_redirect_url, que es opcional.
 
+-- Orígenes (esquema, host y puerto) a los que Wompi puede devolver al
+-- cliente, por `source`. Solo se asignan por SQL, como los roles: en local
+-- los pone seed.sql y en la nube se insertan a mano (docs/lacre.md). Así
+-- nadie, ni llamando a create_charge por PostgREST, usa Economía para
+-- redirigir a otro sitio.
+create table public.charge_redirect_origins (
+  source text not null check (source in ('lacre')),
+  origin text not null check (origin ~ (
+    '^(https://[a-z0-9.-]+(:[0-9]+)?'
+    || '|http://(127\.0\.0\.1|localhost)(:[0-9]+)?)$')),
+  primary key (source, origin)
+);
+
+alter table public.charge_redirect_origins enable row level security;
+revoke all on public.charge_redirect_origins from anon, authenticated;
+
 -- Solo https, o http en 127.0.0.1/localhost (local), sin usuario ni clave.
--- La API además exige un origen permitido para el `source`
--- (CHARGE_REDIRECT_ORIGINS); la base no conoce esa lista.
 create function public.is_valid_redirect_url(p_url text)
 returns boolean
 language sql immutable set search_path = '' as $$
@@ -19,6 +33,21 @@ language sql immutable set search_path = '' as $$
 $$;
 
 revoke execute on function public.is_valid_redirect_url(text)
+  from public, anon, authenticated;
+
+-- Formato válido y origen permitido para el `source`. La API normaliza la
+-- URL (host en minúsculas, sin el puerto por defecto); una URL sin normalizar
+-- no coincide con el origen y se rechaza.
+create function public.is_allowed_redirect_url(p_source text, p_url text)
+returns boolean
+language sql stable security definer set search_path = '' as $$
+  select public.is_valid_redirect_url(p_url) and exists (
+    select 1 from public.charge_redirect_origins
+    where source = p_source
+      and origin = substring(p_url from '^[a-z]+://[^/?#]+'))
+$$;
+
+revoke execute on function public.is_allowed_redirect_url(text, text)
   from public, anon, authenticated;
 
 alter table public.charges
@@ -113,8 +142,8 @@ begin
   end if;
 
   if p_redirect_url is not null
-      and not public.is_valid_redirect_url(p_redirect_url) then
-    raise exception 'URL de retorno inválida' using errcode = '23514';
+      and not public.is_allowed_redirect_url(p_source, p_redirect_url) then
+    raise exception 'URL de retorno no permitida' using errcode = '23514';
   end if;
 
   -- Primera comparación de idempotencia: la clave ya estaba guardada.

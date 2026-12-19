@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(16);
+select plan(21);
 
 -- #57: la URL de retorno de cada cobro único. Pedidos propios para no chocar
 -- con los datos de otras pruebas.
@@ -8,6 +8,11 @@ insert into auth.users (id, email) values
   ('44444444-4444-4444-4444-444444444444', 'rita@test.local');
 insert into public.managers (user_id)
   values ('44444444-4444-4444-4444-444444444444');
+-- Orígenes permitidos para Lacre: solo se asignan por SQL.
+insert into public.charge_redirect_origins (source, origin) values
+  ('lacre', 'https://panel.lacre.test'),
+  ('lacre', 'http://127.0.0.1:5173')
+on conflict do nothing;
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub": "44444444-4444-4444-4444-444444444444", "role": "authenticated"}';
@@ -121,8 +126,38 @@ select results_eq(
   'una clave anterior a la URL de retorno, con una URL, devuelve el original'
 );
 
--- Solo https (o http en 127.0.0.1/localhost). Los orígenes permitidos los
--- revisa la API.
+-- Solo https (o http en 127.0.0.1/localhost) y de un origen permitido para
+-- el `source`, aunque se llame por PostgREST: evita redirecciones abiertas.
+select throws_ok(
+  $$ select public.create_charge('lacre', 'rd-5', 'Sello', 1500, 'COP',
+     gen_random_uuid(), 'Ana', 'ana@rd.test', 'natural',
+     'https://evil.test/reserva/rd-5') $$,
+  '23514', null, 'rechaza un origen no permitido'
+);
+select throws_ok(
+  $$ select public.create_charge('lacre', 'rd-5', 'Sello', 1500, 'COP',
+     gen_random_uuid(), 'Ana', 'ana@rd.test', 'natural',
+     'https://panel.lacre.test.evil.test/reserva/rd-5') $$,
+  '23514', null, 'rechaza un subdominio falso del origen permitido'
+);
+select throws_ok(
+  $$ select public.create_charge('lacre', 'rd-5', 'Sello', 1500, 'COP',
+     gen_random_uuid(), 'Ana', 'ana@rd.test', 'natural',
+     'https://panel.lacre.test@evil.test/reserva/rd-5') $$,
+  '23514', null, 'rechaza usuario en la URL'
+);
+select throws_ok(
+  $$ select public.create_charge('lacre', 'rd-5', 'Sello', 1500, 'COP',
+     gen_random_uuid(), 'Ana', 'ana@rd.test', 'natural',
+     'https://panel.lacre.test:8443/reserva/rd-5') $$,
+  '23514', null, 'rechaza otro puerto del origen permitido'
+);
+select throws_ok(
+  $$ select public.create_charge('lacre', 'rd-5', 'Sello', 1500, 'COP',
+     gen_random_uuid(), 'Ana', 'ana@rd.test', 'natural',
+     'http://localhost:9999/reserva/rd-5') $$,
+  '23514', null, 'rechaza http local de un origen no permitido'
+);
 select throws_ok(
   $$ select public.create_charge('lacre', 'rd-5', 'Sello', 1500, 'COP',
      gen_random_uuid(), 'Ana', 'ana@rd.test', 'natural',

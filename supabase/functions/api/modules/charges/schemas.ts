@@ -15,48 +15,23 @@ export const chargeClient = z.object({
 });
 export type ChargeClient = z.infer<typeof chargeClient>;
 
-const sources = ["lacre"] as const;
-type Source = (typeof sources)[number];
-
-// Orígenes a los que Wompi puede devolver al cliente, por `source` (#57):
-// CHARGE_REDIRECT_ORIGINS, JSON como {"lacre": ["https://panel.lacre.co"]}.
-// Sin la variable no se acepta ninguna URL; mal formada, error 500.
-function allowedOrigins(source: Source) {
-  const raw = Deno.env.get("CHARGE_REDIRECT_ORIGINS");
-  if (!raw) return [];
-  const origins = (JSON.parse(raw) as Record<string, string[]>)[source] ?? [];
-  return origins.map((o) => new URL(o).origin);
-}
-
-const isLocalHost = (host: string) =>
-  host === "127.0.0.1" || host === "localhost";
-
-// Solo https (http únicamente en 127.0.0.1/localhost), sin usuario ni clave
-// y con un origen permitido para el `source`: evita redirecciones abiertas.
-// create_charge revisa otra vez el formato, pero no conoce los orígenes.
-export function isAllowedRedirect(source: Source, value: string) {
-  if (!URL.canParse(value)) return false;
-  const url = new URL(value);
-  const secure = url.protocol === "https:" ||
-    (url.protocol === "http:" && isLocalHost(url.hostname));
-  return secure && !url.username && !url.password &&
-    allowedOrigins(source).includes(url.origin);
-}
+// A dónde vuelve el cliente al terminar el pago en Wompi (#57). Se guarda
+// normalizada (`URL.href`); create_charge revisa el formato y que el origen
+// esté permitido para el `source` (charge_redirect_origins).
+const redirectUrl = z.string().refine((value) => URL.canParse(value), {
+  message: "URL de retorno no permitida",
+}).transform((value) => new URL(value).href);
 
 // Wompi no cobra menos de $1.500 y solo en COP.
 export const createCharge = z.object({
-  source: z.enum(sources),
+  source: z.enum(["lacre"]),
   external_order_id: z.string().trim().min(1).max(100),
   concept: z.string().trim().min(1).max(200),
   amount: z.number().int().min(1500),
   currency: z.literal("COP").default("COP"),
   client: chargeClient,
-  // A dónde vuelve el cliente al terminar el pago en Wompi.
-  redirect_url: z.string().min(1).max(2000).optional(),
-}).refine(
-  (c) => !c.redirect_url || isAllowedRedirect(c.source, c.redirect_url),
-  { path: ["redirect_url"], message: "URL de retorno no permitida" },
-);
+  redirect_url: redirectUrl.optional(),
+});
 export type CreateCharge = z.infer<typeof createCharge>;
 
 // Listado del portal admin (LACRE-8).
