@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(67);
+select plan(69);
 
 select is_empty(
   $$ select c.relname::text
@@ -97,13 +97,22 @@ select function_privs_are('public', 'reconcile_wompi_transaction', array['jsonb'
   'anon', array[]::text[], 'anon no concilia');
 select function_privs_are('public', 'request_wompi_reconciliation', array[]::text[],
   'service_role', array[]::text[], 'solo pg_cron inicia la conciliación programada');
--- Cobro único con su Cliente (LACRE-11): el Manager (lo exige adentro).
+-- Cobro único con su Cliente (LACRE-11) y URL de retorno (#57): el Manager
+-- (lo exige adentro).
 select function_privs_are('public', 'create_charge',
-  array['text', 'text', 'text', 'integer', 'text', 'uuid', 'text', 'text', 'text'],
+  array['text', 'text', 'text', 'integer', 'text', 'uuid', 'text', 'text', 'text',
+    'text'],
   'authenticated', array['EXECUTE'], 'authenticated crea cobros si es manager');
 select function_privs_are('public', 'create_charge',
-  array['text', 'text', 'text', 'integer', 'text', 'uuid', 'text', 'text', 'text'],
+  array['text', 'text', 'text', 'integer', 'text', 'uuid', 'text', 'text', 'text',
+    'text'],
   'anon', array[]::text[], 'anon no crea cobros');
+select hasnt_function('public', 'create_charge',
+  array['text', 'text', 'text', 'integer', 'text', 'uuid', 'text', 'text', 'text'],
+  'la create_charge sin URL de retorno ya no existe');
+select function_privs_are('public', 'is_valid_redirect_url', array['text'],
+  'authenticated', array[]::text[],
+  'authenticated no llama a is_valid_redirect_url');
 select function_privs_are('public', 'find_or_create_charge_client',
   array['text', 'text', 'text'], 'authenticated', array[]::text[],
   'authenticated no crea Clientes sin pasar por create_charge()');
