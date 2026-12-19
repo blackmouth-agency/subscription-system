@@ -12,6 +12,8 @@ Unidad: centavos (COP × 100).
   `expires_at` opcional. El enlace es `https://checkout.wompi.co/l/<id>`.
 - El `sku` NO viaja en el webhook. Se ata la mensualidad guardando el
   `payment_link_id` (el webhook y `GET /transactions` lo traen).
+- `redirect_url` opcional: a dónde vuelve el cliente al terminar el pago
+  (#57, ver `docs/lacre.md`). No probado en el sandbox.
 - `reference` la genera Wompi (`<link_id>_<epoch>_<azar>`); no se puede imponer.
 - Desactivar: `PATCH /payment_links/<id>` `{"active":false}` → sirve cuando se
   registra un pago manual antes.
