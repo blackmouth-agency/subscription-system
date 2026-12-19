@@ -12,6 +12,11 @@ const admin = createClient(apiUrl, Deno.env.get("SECRET_KEY")!, noSession);
 
 Deno.env.set("SUPABASE_URL", apiUrl);
 Deno.env.set("WOMPI_PRIVATE_KEY", "prv_test_simulado");
+// Orígenes a los que Wompi puede devolver al cliente, por `source` (#57).
+const redirectOrigins = JSON.stringify({
+  lacre: ["https://panel.lacre.test", "http://127.0.0.1:5173"],
+});
+Deno.env.set("CHARGE_REDIRECT_ORIGINS", redirectOrigins);
 
 async function withSql<T>(fn: (sql: postgres.Sql) => Promise<T>) {
   const sql = postgres(Deno.env.get("DB_URL")!, { onnotice: () => {} });
@@ -531,5 +536,133 @@ Deno.test("si Wompi falla responde 502 y el reintento crea el enlace", async () 
     assertEquals(createdLinks(requests).length, 1);
     const links = await linksOf(charge.id);
     assertEquals(links.map((l) => l.status), ["failed", "active"]);
+  });
+});
+
+const returnTo = (path: string) => `https://panel.lacre.test${path}`;
+
+Deno.test("pasa la URL de retorno a Wompi y el enlace renovado la conserva", async () => {
+  const token = await signInNewUser("managers");
+  await withWompi(async (requests) => {
+    const key = crypto.randomUUID();
+    const body = order();
+    const redirect_url = returnTo(`/reserva/${body.external_order_id}?a=1`);
+    const res = await post(token, { ...body, redirect_url }, key);
+    assertEquals(res.status, 201);
+    const first = await res.json();
+    assertEquals(createdLinks(requests)[0].body.redirect_url, redirect_url);
+
+    // Otra clave para el pedido con otra URL: el cobro conserva la suya.
+    const other = await post(
+      token,
+      { ...body, redirect_url: returnTo("/otra") },
+      crypto.randomUUID(),
+    );
+    assertEquals(other.status, 200);
+    assertEquals((await other.json()).id, first.id);
+
+    await withSql((sql) =>
+      sql`update public.charge_links set expires_at = now() - interval '1 minute'
+        where charge_id = ${first.id}`
+    );
+    const renewed = await post(token, { ...body, redirect_url }, key);
+    assertEquals(renewed.status, 200);
+    await renewed.body?.cancel();
+    const links = createdLinks(requests);
+    assertEquals(links.length, 2);
+    assertEquals(links[1].body.redirect_url, redirect_url);
+  });
+});
+
+Deno.test("sin URL de retorno el enlace de Wompi no lleva ninguna", async () => {
+  const token = await signInNewUser("managers");
+  await withWompi(async (requests) => {
+    const res = await post(token, order(), crypto.randomUUID());
+    assertEquals(res.status, 201);
+    await res.body?.cancel();
+    assertEquals("redirect_url" in createdLinks(requests)[0].body, false);
+  });
+});
+
+Deno.test("acepta http en 127.0.0.1 si es un origen permitido", async () => {
+  const token = await signInNewUser("managers");
+  await withWompi(async (requests) => {
+    const redirect_url = "http://127.0.0.1:5173/ajuste/1";
+    const res = await post(
+      token,
+      order({ redirect_url }),
+      crypto.randomUUID(),
+    );
+    assertEquals(res.status, 201);
+    await res.body?.cancel();
+    assertEquals(createdLinks(requests)[0].body.redirect_url, redirect_url);
+  });
+});
+
+Deno.test("rechaza una URL de retorno fuera de los orígenes permitidos", async () => {
+  const token = await signInNewUser("managers");
+  await withWompi(async (requests) => {
+    const urls = [
+      "https://evil.test/reserva/1",
+      "https://panel.lacre.test.evil.test/reserva/1",
+      "https://panel.lacre.test@evil.test/reserva/1",
+      "https://user:clave@panel.lacre.test/reserva/1",
+      "http://panel.lacre.test/reserva/1",
+      "https://panel.lacre.test:8443/reserva/1",
+      "http://127.0.0.1:9999/reserva/1",
+      "http://localhost:5173/reserva/1",
+      "javascript:alert(1)",
+      "//panel.lacre.test/reserva/1",
+      "/reserva/1",
+      "no es una url",
+      "",
+      returnTo(`/${"a".repeat(2000)}`),
+    ];
+    for (const redirect_url of urls) {
+      const body = order({ redirect_url });
+      const res = await post(token, body, crypto.randomUUID());
+      assertEquals(res.status, 400, redirect_url);
+      await res.body?.cancel();
+      assertEquals(await countCharges(body.external_order_id), 0);
+    }
+
+    // Sin orígenes configurados no se acepta ninguna.
+    Deno.env.delete("CHARGE_REDIRECT_ORIGINS");
+    try {
+      const body = order({ redirect_url: returnTo("/reserva/1") });
+      const res = await post(token, body, crypto.randomUUID());
+      assertEquals(res.status, 400);
+      await res.body?.cancel();
+    } finally {
+      Deno.env.set("CHARGE_REDIRECT_ORIGINS", redirectOrigins);
+    }
+    assertEquals(requests.length, 0);
+  });
+});
+
+Deno.test("la misma clave con otra URL de retorno, o sin ella, da 409", async () => {
+  const token = await signInNewUser("managers");
+  await withWompi(async (requests) => {
+    const key = crypto.randomUUID();
+    const without = order();
+    const body = { ...without, redirect_url: returnTo("/reserva/1") };
+    const first = await post(token, body, key);
+    assertEquals(first.status, 201);
+    await first.body?.cancel();
+
+    for (
+      const changed of [{ ...body, redirect_url: returnTo("/x") }, without]
+    ) {
+      const res = await post(token, changed, key);
+      assertEquals(res.status, 409);
+      assertEquals(
+        (await res.json()).message,
+        "La clave de idempotencia ya se usó con otros datos",
+      );
+    }
+    const again = await post(token, body, key);
+    assertEquals(again.status, 200);
+    await again.body?.cancel();
+    assertEquals(createdLinks(requests).length, 1);
   });
 });
