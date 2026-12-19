@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(69);
+select plan(70);
 
 select is_empty(
   $$ select c.relname::text
@@ -113,6 +113,10 @@ select hasnt_function('public', 'create_charge',
 select function_privs_are('public', 'is_valid_redirect_url', array['text'],
   'authenticated', array[]::text[],
   'authenticated no llama a is_valid_redirect_url');
+select function_privs_are('public', 'charge_request_matches',
+  array['charge_requests', 'text', 'text', 'text', 'integer', 'text', 'text',
+    'text', 'text', 'text'], 'authenticated', array[]::text[],
+  'authenticated no llama a charge_request_matches');
 select function_privs_are('public', 'find_or_create_charge_client',
   array['text', 'text', 'text'], 'authenticated', array[]::text[],
   'authenticated no crea Clientes sin pasar por create_charge()');

@@ -37,11 +37,45 @@ alter table public.charge_requests
   add column redirect_url text,
   add column compares_redirect_url boolean not null default false;
 
+-- ¿La solicitud guardada para una Idempotency-Key es la misma? Las claves
+-- sin Cliente (antes de LACRE-11) no se comparan por Cliente, ni las
+-- anteriores a la URL de retorno por URL.
+create function public.charge_request_matches(
+  req public.charge_requests,
+  p_source text,
+  p_external_order_id text,
+  p_concept text,
+  p_amount integer,
+  p_currency text,
+  p_client_name text,
+  p_client_email text,
+  p_client_type text,
+  p_redirect_url text
+) returns boolean
+language sql immutable set search_path = '' as $$
+  select (req.source, req.external_order_id, req.concept, req.amount,
+      req.currency) is not distinct from (p_source, p_external_order_id,
+      p_concept, p_amount, p_currency)
+    and (req.client_email is null
+      or (req.client_name, lower(req.client_email), req.client_type)
+        is not distinct from (p_client_name, lower(p_client_email),
+        p_client_type))
+    and (not req.compares_redirect_url
+      or req.redirect_url is not distinct from p_redirect_url)
+$$;
+
+revoke execute on function public.charge_request_matches(
+  public.charge_requests, text, text, text, integer, text, text, text, text,
+  text) from public, anon, authenticated;
+
 -- create_charge con la URL de retorno (opcional). Reemplaza la de nueve
 -- parámetros: con el valor por defecto, una llamada sin la URL sigue
 -- resolviendo a esta.
 --
 -- Errores: 42501 sin acceso; P0001 conflicto (409); 23514 datos inválidos.
+--
+-- La segunda comparación (solicitudes simultáneas) usa la misma regla que la
+-- primera: la clave la guardó esta función, con Cliente y con URL.
 drop function public.create_charge(text, text, text, integer, text, uuid,
   text, text, text);
 
@@ -83,20 +117,13 @@ begin
     raise exception 'URL de retorno inválida' using errcode = '23514';
   end if;
 
-  -- Primera comparación de idempotencia: la clave ya estaba guardada. Las
-  -- claves sin Cliente (antes de LACRE-11) no se comparan por Cliente, ni las
-  -- anteriores a la URL de retorno por URL.
+  -- Primera comparación de idempotencia: la clave ya estaba guardada.
   select * into req from public.charge_requests
     where idempotency_key = p_idempotency_key;
   if found then
-    if (req.source, req.external_order_id, req.concept, req.amount,
-        req.currency) is distinct from (p_source, p_external_order_id,
-        p_concept, p_amount, p_currency)
-      or (req.client_email is not null
-        and (req.client_name, lower(req.client_email), req.client_type)
-          is distinct from (v_name, lower(v_email), p_client_type))
-      or (req.compares_redirect_url
-        and req.redirect_url is distinct from p_redirect_url) then
+    if not public.charge_request_matches(req, p_source, p_external_order_id,
+        p_concept, p_amount, p_currency, v_name, v_email, p_client_type,
+        p_redirect_url) then
       raise exception 'La clave de idempotencia ya se usó con otros datos';
     end if;
     return query select req.charge_id, false;
@@ -141,15 +168,13 @@ begin
   on conflict (idempotency_key) do nothing;
 
   -- Segunda comparación: la misma clave llegó a la vez con otra solicitud
-  -- que la guardó primero, con esta misma función: se compara todo.
+  -- que la guardó primero.
   if not found then
     select * into req from public.charge_requests
       where idempotency_key = p_idempotency_key;
-    if (req.source, req.external_order_id, req.concept, req.amount,
-        req.currency, req.client_name, lower(req.client_email),
-        req.client_type, req.redirect_url) is distinct from (p_source,
-        p_external_order_id, p_concept, p_amount, p_currency, v_name,
-        lower(v_email), p_client_type, p_redirect_url) then
+    if not public.charge_request_matches(req, p_source, p_external_order_id,
+        p_concept, p_amount, p_currency, v_name, v_email, p_client_type,
+        p_redirect_url) then
       raise exception 'La clave de idempotencia ya se usó con otros datos';
     end if;
     return query select req.charge_id, false;
