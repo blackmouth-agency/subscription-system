@@ -40,7 +40,7 @@ export async function createPaymentLink(link: {
   currency: string;
   expiresAt: string;
   sku: string;
-  redirectUrl?: string | null;
+  redirectUrl: string | null;
 }) {
   const { data } = await call("POST", "/payment_links", {
     name: link.name,
