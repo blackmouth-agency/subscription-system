@@ -255,7 +255,7 @@ export default function ChargesPage({ accessToken }: { accessToken: string }) {
       <StatePanel
         kind="empty"
         title="Todavía no hay cobros únicos"
-        text="Aparecen cuando Lacre crea el cobro de un pedido."
+        text="Aparecen cuando Lazefore crea el cobro de un pedido."
       />
     );
   } else {

@@ -14,7 +14,7 @@ set local request.jwt.claims = '{"sub": "33333333-3333-3333-3333-333333333333", 
 
 -- Un correo nuevo crea el Cliente y el cobro queda ligado a él.
 select results_eq(
-  $$ select created from public.create_charge('lacre', 'cc-1', 'Sello', 1500,
+  $$ select created from public.create_charge('lazefore', 'cc-1', 'Sello', 1500,
      'COP', 'cccccccc-0000-0000-0000-000000000001', 'Panadería La Espiga',
      'espiga@cc.test', 'commercial') $$,
   $$ values (true) $$,
@@ -38,7 +38,7 @@ set local role authenticated;
 -- El mismo correo con otras mayúsculas, otro nombre y otro tipo: el mismo
 -- Cliente, sin cambios.
 select lives_ok(
-  $$ select public.create_charge('lacre', 'cc-2', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'cc-2', 'Sello', 1500, 'COP',
      'cccccccc-0000-0000-0000-000000000002', 'Juan Gómez', 'ESPIGA@cc.test',
      'natural') $$,
   'crea otro cobro con el mismo correo en mayúsculas'
@@ -64,20 +64,20 @@ reset role;
 insert into public.charges (id, source, external_order_id, concept, amount,
   currency, created_by)
 values
-  ('cccccccc-1111-0000-0000-000000000003', 'lacre', 'cc-3', 'Sello', 1500,
+  ('cccccccc-1111-0000-0000-000000000003', 'lazefore', 'cc-3', 'Sello', 1500,
    'COP', '33333333-3333-3333-3333-333333333333'),
-  ('cccccccc-1111-0000-0000-000000000004', 'lacre', 'cc-4', 'Sello', 1500,
+  ('cccccccc-1111-0000-0000-000000000004', 'lazefore', 'cc-4', 'Sello', 1500,
    'COP', '33333333-3333-3333-3333-333333333333');
 insert into public.charge_requests (idempotency_key, charge_id, source,
   external_order_id, concept, amount, currency, created_by)
 values ('cccccccc-0000-0000-0000-000000000004',
-  'cccccccc-1111-0000-0000-000000000004', 'lacre', 'cc-4', 'Sello', 1500,
+  'cccccccc-1111-0000-0000-000000000004', 'lazefore', 'cc-4', 'Sello', 1500,
   'COP', '33333333-3333-3333-3333-333333333333');
 set local role authenticated;
 
 -- El Cliente es obligatorio y la create_charge sin Cliente ya no existe.
 select throws_ok(
-  $$ select public.create_charge('lacre', 'cc-5', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'cc-5', 'Sello', 1500, 'COP',
      gen_random_uuid(), null, null, null) $$,
   '23514', null, 'rechaza un cobro sin Cliente'
 );
@@ -87,22 +87,22 @@ select hasnt_function('public', 'create_charge',
 
 -- Un Cliente incompleto o inválido se rechaza sin crear nada.
 select throws_ok(
-  $$ select public.create_charge('lacre', 'cc-5', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'cc-5', 'Sello', 1500, 'COP',
      gen_random_uuid(), ' ', 'nuevo@cc.test', 'natural') $$,
   '23514', null, 'rechaza un nombre vacío'
 );
 select throws_ok(
-  $$ select public.create_charge('lacre', 'cc-5', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'cc-5', 'Sello', 1500, 'COP',
      gen_random_uuid(), 'Ana', 'ana@', 'natural') $$,
   '23514', null, 'rechaza un correo inválido'
 );
 select throws_ok(
-  $$ select public.create_charge('lacre', 'cc-5', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'cc-5', 'Sello', 1500, 'COP',
      gen_random_uuid(), 'Ana', 'nuevo@cc.test', 'otro') $$,
   '23514', null, 'rechaza un tipo desconocido'
 );
 select throws_ok(
-  $$ select public.create_charge('lacre', 'cc-5', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'cc-5', 'Sello', 1500, 'COP',
      gen_random_uuid(), null, 'nuevo@cc.test', 'natural') $$,
   '23514', null, 'rechaza un Cliente sin nombre'
 );
@@ -119,28 +119,28 @@ set local role authenticated;
 -- La misma clave con otro Cliente es conflicto; con el correo en otras
 -- mayúsculas, el original.
 select throws_ok(
-  $$ select public.create_charge('lacre', 'cc-1', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'cc-1', 'Sello', 1500, 'COP',
      'cccccccc-0000-0000-0000-000000000001', 'Panadería La Espiga',
      'otra@cc.test', 'commercial') $$,
   'P0001', 'La clave de idempotencia ya se usó con otros datos',
   'la misma clave con otro correo es conflicto'
 );
 select throws_ok(
-  $$ select public.create_charge('lacre', 'cc-1', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'cc-1', 'Sello', 1500, 'COP',
      'cccccccc-0000-0000-0000-000000000001', 'Otra', 'espiga@cc.test',
      'commercial') $$,
   'P0001', 'La clave de idempotencia ya se usó con otros datos',
   'la misma clave con otro nombre es conflicto'
 );
 select throws_ok(
-  $$ select public.create_charge('lacre', 'cc-1', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'cc-1', 'Sello', 1500, 'COP',
      'cccccccc-0000-0000-0000-000000000001', 'Panadería La Espiga',
      'espiga@cc.test', 'natural') $$,
   'P0001', 'La clave de idempotencia ya se usó con otros datos',
   'la misma clave con otro tipo es conflicto'
 );
 select results_eq(
-  $$ select charge_id, created from public.create_charge('lacre', 'cc-1',
+  $$ select charge_id, created from public.create_charge('lazefore', 'cc-1',
      'Sello', 1500, 'COP', 'cccccccc-0000-0000-0000-000000000001',
      'Panadería La Espiga', 'Espiga@CC.test', 'commercial') $$,
   $$ select id, false from public.charges where external_order_id = 'cc-1' $$,
@@ -150,7 +150,7 @@ select results_eq(
 -- Una clave guardada sin Cliente (anterior a LACRE-11) no se compara por
 -- Cliente.
 select results_eq(
-  $$ select charge_id, created from public.create_charge('lacre', 'cc-4',
+  $$ select charge_id, created from public.create_charge('lazefore', 'cc-4',
      'Sello', 1500, 'COP', 'cccccccc-0000-0000-0000-000000000004', 'Ana',
      'ana@cc.test', 'natural') $$,
   $$ select id, false from public.charges where external_order_id = 'cc-4' $$,
@@ -159,7 +159,7 @@ select results_eq(
 
 -- Otra clave para un pedido con cobro: el mismo cobro, con su Cliente.
 select results_eq(
-  $$ select charge_id, created from public.create_charge('lacre', 'cc-1',
+  $$ select charge_id, created from public.create_charge('lazefore', 'cc-1',
      'Sello', 1500, 'COP', 'cccccccc-0000-0000-0000-000000000005', 'Luis',
      'luis@cc.test', 'natural') $$,
   $$ select id, false from public.charges where external_order_id = 'cc-1' $$,

@@ -70,7 +70,7 @@ function newCharge(amount = 1500) {
   return withSql(async (sql) => {
     const [charge] = await sql`insert into public.charges (source,
         external_order_id, concept, amount)
-      values ('lacre', ${`pedido-${crypto.randomUUID()}`}, 'Sello', ${amount})
+      values ('lazefore', ${`pedido-${crypto.randomUUID()}`}, 'Sello', ${amount})
       returning id`;
     const linkId = `test_${crypto.randomUUID().slice(0, 8)}`;
     await sql`insert into public.charge_links (charge_id, wompi_link_id, url,

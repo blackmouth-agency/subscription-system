@@ -111,7 +111,7 @@ function get(token: string, id: string) {
 const newEmail = () => `cliente-${crypto.randomUUID()}@test.local`;
 
 const order = (overrides: Record<string, unknown> = {}) => ({
-  source: "lacre",
+  source: "lazefore",
   external_order_id: `pedido-${crypto.randomUUID()}`,
   concept: "Sello personalizado",
   amount: 1500,
@@ -555,7 +555,7 @@ async function wompiEvent(
   await res.body?.cancel();
 }
 
-// Lacre reintenta el pago de un pedido con la misma clave (lacre#14).
+// Lazefore reintenta el pago de un pedido con la misma clave (lazefore#14).
 Deno.test("tras un pago rechazado o anulado, la misma clave da un enlace para reintentar", async () => {
   const token = await signInNewUser("managers");
   await withWompi(async (requests) => {
@@ -623,7 +623,7 @@ Deno.test("si Wompi falla responde 502 y el reintento crea el enlace", async () 
 async function allowOrigin(origin = `https://${crypto.randomUUID()}.test`) {
   await withSql((sql) =>
     sql`insert into public.charge_redirect_origins (source, origin)
-      values ('lacre', ${origin}) on conflict do nothing`
+      values ('lazefore', ${origin}) on conflict do nothing`
   );
   return origin;
 }

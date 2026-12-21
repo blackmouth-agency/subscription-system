@@ -24,7 +24,7 @@ const redirectUrl = z.string().refine((value) => URL.canParse(value), {
 
 // Wompi no cobra menos de $1.500 y solo en COP.
 export const createCharge = z.object({
-  source: z.enum(["lacre"]),
+  source: z.enum(["lazefore"]),
   external_order_id: z.string().trim().min(1).max(100),
   concept: z.string().trim().min(1).max(200),
   amount: z.number().int().min(1500),
@@ -37,7 +37,7 @@ export type CreateCharge = z.infer<typeof createCharge>;
 // Listado del portal admin (LACRE-8).
 export const listCharges = z.object({
   status: z.enum(["pending", "paid", "review"]).optional(),
-  source: z.enum(["lacre"]).optional(),
+  source: z.enum(["lazefore"]).optional(),
   q: z.string().trim().max(100).optional(),
   from: z.string().date().optional(),
   to: z.string().date().optional(),

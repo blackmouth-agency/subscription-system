@@ -29,7 +29,7 @@ export const reviewReasonLabels: Record<ReviewReason, string> = {
 
 export const noClientLabel = "Sin cliente";
 
-export const sourceLabels: Record<string, string> = { lacre: "Lacre" };
+export const sourceLabels: Record<string, string> = { lazefore: "Lazefore" };
 
 export const linkStateLabels: Record<ChargeLink["state"], string> = {
   current: "Vigente",

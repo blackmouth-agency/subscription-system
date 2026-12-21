@@ -19,10 +19,10 @@ insert into public.managers (user_id) values ('33333333-3333-3333-3333-333333333
 
 -- Cuatro cobros pending de $1.500, cada uno con su enlace vigente.
 insert into public.charges (id, source, external_order_id, concept, amount) values
-  ('cccccccc-0000-0000-0000-000000000001', 'lacre', 'w-1', 'Sello', 1500),
-  ('cccccccc-0000-0000-0000-000000000002', 'lacre', 'w-2', 'Sello', 1500),
-  ('cccccccc-0000-0000-0000-000000000003', 'lacre', 'w-3', 'Sello', 1500),
-  ('cccccccc-0000-0000-0000-000000000004', 'lacre', 'w-4', 'Sello', 1500);
+  ('cccccccc-0000-0000-0000-000000000001', 'lazefore', 'w-1', 'Sello', 1500),
+  ('cccccccc-0000-0000-0000-000000000002', 'lazefore', 'w-2', 'Sello', 1500),
+  ('cccccccc-0000-0000-0000-000000000003', 'lazefore', 'w-3', 'Sello', 1500),
+  ('cccccccc-0000-0000-0000-000000000004', 'lazefore', 'w-4', 'Sello', 1500);
 insert into public.charge_links (charge_id, wompi_link_id, url, amount,
   currency, expires_at, status)
 select id, 'link_' || external_order_id, 'https://checkout.wompi.co/l/x',

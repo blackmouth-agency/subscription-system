@@ -17,7 +17,7 @@ const respondResult = service.factory.createHandlers((c) =>
   c.json(c.var.result)
 );
 
-// Cobros únicos (LACRE-1): los crea y consulta el Manager (Lacre-Manager).
+// Cobros únicos (LACRE-1): los crea y consulta el Manager (Lazefore-Manager).
 export const charges = new Hono()
   .post(
     "/",

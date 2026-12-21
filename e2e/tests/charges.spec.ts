@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { createUser, signInAt } from "./helpers";
 import pg from "pg";
 
-// Los cobros únicos los crea Lacre por la API: aquí se siembran por la
+// Los cobros únicos los crea Lazefore por la API: aquí se siembran por la
 // conexión directa, con un pedido propio para aislarlos en la base compartida.
 // Con `client`, el cobro queda ligado a un Cliente natural nuevo; sin él, es
 // como los anteriores a LACRE-11.
@@ -25,7 +25,7 @@ async function seedCharge(order: string, client?: string) {
   } = await db.query(
     `insert into public.charges (source, external_order_id, concept, amount,
        status, review_reason, client_id)
-     values ('lacre', $1, 'Sello de lacre dorado', 25000, 'review',
+     values ('lazefore', $1, 'Sello de lacre dorado', 25000, 'review',
        'amount_mismatch', $2)
      returning id`,
     [order, clientId],
@@ -79,7 +79,7 @@ test("el admin ve los cobros únicos y el detalle de uno", async ({ page }) => {
   await page.getByLabel("Buscar cobros únicos").fill(order);
   const row = page.getByRole("row", { name: new RegExp(order) });
   await expect(row).toContainText("Sello de lacre dorado");
-  await expect(row).toContainText("Lacre");
+  await expect(row).toContainText("Lazefore");
   await expect(row).toContainText("$ 25.000");
   await expect(row).toContainText("En revisión");
   await expect(row).toContainText("Importe no coincide");

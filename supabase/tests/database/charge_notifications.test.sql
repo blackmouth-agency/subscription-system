@@ -19,11 +19,11 @@ insert into auth.users (id, email) values
 insert into public.admins (user_id) values ('11111111-1111-1111-1111-111111111111');
 insert into public.managers (user_id) values ('33333333-3333-3333-3333-333333333333');
 
--- Tres cobros pending de Lacre de $1.500, cada uno con su enlace vigente.
+-- Tres cobros pending de Lazefore de $1.500, cada uno con su enlace vigente.
 insert into public.charges (id, source, external_order_id, concept, amount) values
-  ('cccccccc-0000-0000-0000-000000000001', 'lacre', 'n-1', 'Sello', 1500),
-  ('cccccccc-0000-0000-0000-000000000002', 'lacre', 'n-2', 'Sello', 1500),
-  ('cccccccc-0000-0000-0000-000000000003', 'lacre', 'n-3', 'Sello', 1500);
+  ('cccccccc-0000-0000-0000-000000000001', 'lazefore', 'n-1', 'Sello', 1500),
+  ('cccccccc-0000-0000-0000-000000000002', 'lazefore', 'n-2', 'Sello', 1500),
+  ('cccccccc-0000-0000-0000-000000000003', 'lazefore', 'n-3', 'Sello', 1500);
 insert into public.charge_links (charge_id, wompi_link_id, url, amount,
   currency, expires_at, status)
 select id, 'link_' || external_order_id, 'https://checkout.wompi.co/l/x',
@@ -67,9 +67,9 @@ select is(
    where charge_id = 'cccccccc-0000-0000-0000-000000000001'),
   jsonb_build_object('type', 'charge.paid', 'data', jsonb_build_object(
     'charge_id', 'cccccccc-0000-0000-0000-000000000001',
-    'source', 'lacre', 'external_order_id', 'n-1', 'amount', 1500,
+    'source', 'lazefore', 'external_order_id', 'n-1', 'amount', 1500,
     'currency', 'COP')),
-  'el aviso dice qué pedido de Lacre se pagó'
+  'el aviso dice qué pedido de Lazefore se pagó'
 );
 select is(
   (select (payload ->> 'id')::uuid = id from public.charge_notifications
@@ -162,7 +162,7 @@ select ok(
   'los reintentos se espacian hasta una hora'
 );
 
--- Lacre rechaza el aviso (404 o 409): falla definitiva, no se reintenta.
+-- Lazefore rechaza el aviso (404 o 409): falla definitiva, no se reintenta.
 set local role service_role;
 select public.finish_charge_notification(
   current_setting('test.notification')::uuid, 'HTTP 404', true);
@@ -171,7 +171,7 @@ select results_eq(
   $$ select last_error, next_attempt_at, failed_at is not null,
        delivered_at from public.charge_notifications $$,
   $$ values ('HTTP 404', null::timestamptz, true, null::timestamptz) $$,
-  'un rechazo de Lacre queda como falla, sin siguiente intento'
+  'un rechazo de Lazefore queda como falla, sin siguiente intento'
 );
 set local role service_role;
 select is(

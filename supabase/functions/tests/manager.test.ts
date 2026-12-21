@@ -6,7 +6,7 @@ const publishableKey = Deno.env.get("PUBLISHABLE_KEY")!;
 const noSession = { auth: { persistSession: false, autoRefreshToken: false } };
 const admin = createClient(apiUrl, Deno.env.get("SECRET_KEY")!, noSession);
 
-// Una cuenta nueva con el rol Manager, como Lacre-Manager, con sesión iniciada.
+// Una cuenta nueva con el rol Manager, como Lazefore-Manager, con sesión iniciada.
 async function signInNewManager() {
   const email = `manager-${crypto.randomUUID()}@test.local`;
   const password = "clave-de-prueba-123";
@@ -36,7 +36,7 @@ Deno.test("un manager inicia sesión, crea un cobro único y lo consulta", async
   // Desde LACRE-5 el cobro se crea con create_charge() (la API la llama con
   // la Idempotency-Key); insertar directo ya no se permite.
   const direct = await client.from("charges").insert({
-    source: "lacre",
+    source: "lazefore",
     external_order_id: orderId,
     concept: "Sello personalizado",
     amount: 85000,
@@ -44,7 +44,7 @@ Deno.test("un manager inicia sesión, crea un cobro único y lo consulta", async
   assertEquals(direct.error?.code, "42501");
 
   const created = await client.rpc("create_charge", {
-    p_source: "lacre",
+    p_source: "lazefore",
     p_external_order_id: orderId,
     p_concept: "Sello personalizado",
     p_amount: 85000,

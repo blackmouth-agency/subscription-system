@@ -1,5 +1,5 @@
-// Aviso de pago a Lacre (lacre#14). La API corre en este proceso y envía los
-// avisos a un Lacre simulado; la base es la local. Los avisos que dejan otras
+// Aviso de pago a Lazefore (lazefore#14). La API corre en este proceso y envía los
+// avisos a un Lazefore simulado; la base es la local. Los avisos que dejan otras
 // pruebas también se despachan aquí: cada prueba mira solo los de su cobro.
 import { assert, assertEquals, assertMatch } from "@std/assert";
 import postgres from "postgres";
@@ -7,13 +7,13 @@ import app from "../api/index.ts";
 import { wompiChecksum } from "../_shared/wompi-signature.ts";
 
 const dispatchSecret = "secreto_del_despacho_simulado";
-const lacreSecret = "secreto_de_lacre_simulado";
+const lazeforeSecret = "secreto_de_lazefore_simulado";
 const wompiSecret = "test_events_simulado";
 Deno.env.set("SUPABASE_URL", Deno.env.get("API_URL")!);
 Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", Deno.env.get("SERVICE_ROLE_KEY")!);
 Deno.env.set("WOMPI_EVENTS_SECRET", wompiSecret);
 Deno.env.set("CHARGE_NOTIFICATIONS_SECRET", dispatchSecret);
-Deno.env.set("LACRE_EVENTS_SECRET", lacreSecret);
+Deno.env.set("LAZEFORE_EVENTS_SECRET", lazeforeSecret);
 
 async function withSql<T>(fn: (sql: postgres.Sql) => Promise<T>) {
   const sql = postgres(Deno.env.get("DB_URL")!, { onnotice: () => {} });
@@ -35,8 +35,8 @@ type Delivery = {
   };
 };
 
-// Lacre simulado: guarda lo que recibe y responde con `status`.
-async function withLacre(
+// Lazefore simulado: guarda lo que recibe y responde con `status`.
+async function withLazefore(
   fn: (deliveries: Delivery[], respond: (status: number) => void) => Promise<
     void
   >,
@@ -57,7 +57,7 @@ async function withLacre(
     },
   );
   Deno.env.set(
-    "LACRE_EVENTS_URL",
+    "LAZEFORE_EVENTS_URL",
     `http://127.0.0.1:${server.addr.port}/functions/v1/api/payments/events`,
   );
   try {
@@ -67,13 +67,13 @@ async function withLacre(
   }
 }
 
-// Cobro de Lacre pending con un enlace vigente, como lo deja LACRE-5.
+// Cobro de Lazefore pending con un enlace vigente, como lo deja LACRE-5.
 function newCharge(amount = 1500) {
   return withSql(async (sql) => {
     const orderId = `pedido-${crypto.randomUUID()}`;
     const [charge] = await sql`insert into public.charges (source,
         external_order_id, concept, amount)
-      values ('lacre', ${orderId}, 'Invitación', ${amount})
+      values ('lazefore', ${orderId}, 'Invitación', ${amount})
       returning id`;
     const linkId = `test_${crypto.randomUUID().slice(0, 8)}`;
     await sql`insert into public.charge_links (charge_id, wompi_link_id, url,
@@ -170,7 +170,7 @@ async function hmacHex(secret: string, message: string) {
 Deno.test("sin el secreto del despacho no se envía nada", async () => {
   const charge = await newCharge();
   await approve(charge);
-  await withLacre(async (deliveries) => {
+  await withLazefore(async (deliveries) => {
     const missing = await dispatch(null);
     assertEquals(missing.status, 400);
     await missing.body?.cancel();
@@ -182,10 +182,10 @@ Deno.test("sin el secreto del despacho no se envía nada", async () => {
   assertEquals((await notificationOf(charge.id)).attempts, 0);
 });
 
-Deno.test("el pago aprobado llega a Lacre firmado, una sola vez", async () => {
+Deno.test("el pago aprobado llega a Lazefore firmado, una sola vez", async () => {
   const charge = await newCharge(250_000);
   await approve(charge);
-  await withLacre(async (deliveries) => {
+  await withLazefore(async (deliveries) => {
     const summary = await dispatchNow();
     assert(summary.delivered >= 1);
     const [delivery] = forOrder(deliveries, charge.orderId);
@@ -200,7 +200,7 @@ Deno.test("el pago aprobado llega a Lacre firmado, una sola vez", async () => {
     assert(Math.abs(Number(match[1]) - Date.now() / 1000) < 60);
     assertEquals(
       match[2],
-      await hmacHex(lacreSecret, `${match[1]}.${delivery.raw}`),
+      await hmacHex(lazeforeSecret, `${match[1]}.${delivery.raw}`),
     );
 
     await dispatchNow();
@@ -209,10 +209,10 @@ Deno.test("el pago aprobado llega a Lacre firmado, una sola vez", async () => {
   assert((await notificationOf(charge.id)).delivered_at);
 });
 
-Deno.test("si Lacre no lo recibe, el aviso se reintenta hasta que llegue", async () => {
+Deno.test("si Lazefore no lo recibe, el aviso se reintenta hasta que llegue", async () => {
   const charge = await newCharge();
   await approve(charge);
-  await withLacre(async (deliveries, respond) => {
+  await withLazefore(async (deliveries, respond) => {
     respond(500);
     await dispatchNow();
     let row = await notificationOf(charge.id);
@@ -237,11 +237,11 @@ Deno.test("si Lacre no lo recibe, el aviso se reintenta hasta que llegue", async
   });
 });
 
-Deno.test("si Lacre lo rechaza (404 o 409), el aviso falla y no se reintenta", async () => {
+Deno.test("si Lazefore lo rechaza (404 o 409), el aviso falla y no se reintenta", async () => {
   for (const status of [404, 409]) {
     const charge = await newCharge();
     await approve(charge);
-    await withLacre(async (deliveries, respond) => {
+    await withLazefore(async (deliveries, respond) => {
       respond(status);
       const summary = await dispatchNow();
       assert(summary.rejected >= 1);
@@ -261,24 +261,24 @@ Deno.test("si Lacre lo rechaza (404 o 409), el aviso falla y no se reintenta", a
   }
 });
 
-Deno.test("si Lacre no responde, el error queda para reintentar", async () => {
+Deno.test("si Lazefore no responde, el error queda para reintentar", async () => {
   const charge = await newCharge();
   await approve(charge);
   // Un puerto sin nadie escuchando.
   const closed = Deno.listen({ hostname: "127.0.0.1", port: 0 });
   const port = (closed.addr as Deno.NetAddr).port;
   closed.close();
-  Deno.env.set("LACRE_EVENTS_URL", `http://127.0.0.1:${port}/api`);
+  Deno.env.set("LAZEFORE_EVENTS_URL", `http://127.0.0.1:${port}/api`);
   await dispatchNow();
   const row = await notificationOf(charge.id);
   assertEquals([row.attempts, row.delivered_at], [1, null]);
   assertMatch(row.last_error, /.+/);
 });
 
-Deno.test("sin la configuración de Lacre no reclama avisos", async () => {
+Deno.test("sin la configuración de Lazefore no reclama avisos", async () => {
   const charge = await newCharge();
   await approve(charge);
-  Deno.env.delete("LACRE_EVENTS_URL");
+  Deno.env.delete("LAZEFORE_EVENTS_URL");
   const res = await dispatch();
   assertEquals(res.status, 500);
   await res.body?.cancel();

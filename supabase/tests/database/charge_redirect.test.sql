@@ -8,10 +8,10 @@ insert into auth.users (id, email) values
   ('44444444-4444-4444-4444-444444444444', 'rita@test.local');
 insert into public.managers (user_id)
   values ('44444444-4444-4444-4444-444444444444');
--- Orígenes permitidos para Lacre: solo se asignan por SQL.
+-- Orígenes permitidos para Lazefore: solo se asignan por SQL.
 insert into public.charge_redirect_origins (source, origin) values
-  ('lacre', 'https://panel.lacre.test'),
-  ('lacre', 'http://127.0.0.1:5173')
+  ('lazefore', 'https://panel.lazefore.test'),
+  ('lazefore', 'http://127.0.0.1:5173')
 on conflict do nothing;
 
 set local role authenticated;
@@ -19,9 +19,9 @@ set local request.jwt.claims = '{"sub": "44444444-4444-4444-4444-444444444444", 
 
 -- El cobro guarda la URL y cada enlace que se reserva la lleva.
 select results_eq(
-  $$ select created from public.create_charge('lacre', 'rd-1', 'Sello', 1500,
+  $$ select created from public.create_charge('lazefore', 'rd-1', 'Sello', 1500,
      'COP', 'dddddddd-0000-0000-0000-000000000001', 'Ana', 'ana@rd.test',
-     'natural', 'https://panel.lacre.test/reserva/rd-1') $$,
+     'natural', 'https://panel.lazefore.test/reserva/rd-1') $$,
   $$ values (true) $$,
   'crea un cobro con URL de retorno'
 );
@@ -30,7 +30,7 @@ create temp table plan_1 as
     (select id from public.charges where external_order_id = 'rd-1')) as p;
 select is(
   (select p -> 'create' ->> 'redirect_url' from plan_1),
-  'https://panel.lacre.test/reserva/rd-1',
+  'https://panel.lazefore.test/reserva/rd-1',
   'el enlace reservado lleva la URL de retorno del cobro'
 );
 select lives_ok(
@@ -48,13 +48,13 @@ select is(
   (select public.prepare_charge_link(
     (select id from public.charges where external_order_id = 'rd-1'))
     -> 'create' ->> 'redirect_url'),
-  'https://panel.lacre.test/reserva/rd-1',
+  'https://panel.lazefore.test/reserva/rd-1',
   'el enlace renovado conserva la URL de retorno'
 );
 
 -- Sin URL: el enlace no lleva ninguna.
 select lives_ok(
-  $$ select public.create_charge('lacre', 'rd-2', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'rd-2', 'Sello', 1500, 'COP',
      'dddddddd-0000-0000-0000-000000000002', 'Ana', 'ana@rd.test',
      'natural') $$,
   'crea un cobro sin URL de retorno'
@@ -69,59 +69,59 @@ select is(
 
 -- Idempotencia: la URL es un dato más.
 select throws_ok(
-  $$ select public.create_charge('lacre', 'rd-1', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'rd-1', 'Sello', 1500, 'COP',
      'dddddddd-0000-0000-0000-000000000001', 'Ana', 'ana@rd.test', 'natural',
-     'https://panel.lacre.test/reserva/otro') $$,
+     'https://panel.lazefore.test/reserva/otro') $$,
   'P0001', 'La clave de idempotencia ya se usó con otros datos',
   'la misma clave con otra URL es conflicto'
 );
 select throws_ok(
-  $$ select public.create_charge('lacre', 'rd-1', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'rd-1', 'Sello', 1500, 'COP',
      'dddddddd-0000-0000-0000-000000000001', 'Ana', 'ana@rd.test',
      'natural') $$,
   'P0001', 'La clave de idempotencia ya se usó con otros datos',
   'la misma clave sin la URL es conflicto'
 );
 select throws_ok(
-  $$ select public.create_charge('lacre', 'rd-2', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'rd-2', 'Sello', 1500, 'COP',
      'dddddddd-0000-0000-0000-000000000002', 'Ana', 'ana@rd.test', 'natural',
-     'https://panel.lacre.test/reserva/rd-2') $$,
+     'https://panel.lazefore.test/reserva/rd-2') $$,
   'P0001', 'La clave de idempotencia ya se usó con otros datos',
   'la misma clave, guardada sin URL, con una URL es conflicto'
 );
 
 -- Otra clave para el mismo pedido: el mismo cobro, con su URL original.
 select results_eq(
-  $$ select charge_id, created from public.create_charge('lacre', 'rd-1',
+  $$ select charge_id, created from public.create_charge('lazefore', 'rd-1',
      'Sello', 1500, 'COP', 'dddddddd-0000-0000-0000-000000000003', 'Ana',
-     'ana@rd.test', 'natural', 'https://panel.lacre.test/reserva/otro') $$,
+     'ana@rd.test', 'natural', 'https://panel.lazefore.test/reserva/otro') $$,
   $$ select id, false from public.charges where external_order_id = 'rd-1' $$,
   'otra clave con otra URL devuelve el mismo cobro'
 );
 reset role;
 select is(
   (select redirect_url from public.charges where external_order_id = 'rd-1'),
-  'https://panel.lacre.test/reserva/rd-1',
+  'https://panel.lazefore.test/reserva/rd-1',
   'el cobro conserva su URL de retorno'
 );
 
 -- Una clave guardada antes de #57 no se compara por URL.
 insert into public.charges (id, source, external_order_id, concept, amount,
   currency, created_by)
-values ('dddddddd-1111-0000-0000-000000000004', 'lacre', 'rd-4', 'Sello',
+values ('dddddddd-1111-0000-0000-000000000004', 'lazefore', 'rd-4', 'Sello',
   1500, 'COP', '44444444-4444-4444-4444-444444444444');
 insert into public.charge_requests (idempotency_key, charge_id, source,
   external_order_id, concept, amount, currency, created_by, client_name,
   client_email, client_type, compares_redirect_url)
 values ('dddddddd-0000-0000-0000-000000000004',
-  'dddddddd-1111-0000-0000-000000000004', 'lacre', 'rd-4', 'Sello', 1500,
+  'dddddddd-1111-0000-0000-000000000004', 'lazefore', 'rd-4', 'Sello', 1500,
   'COP', '44444444-4444-4444-4444-444444444444', 'Ana', 'ana@rd.test',
   'natural', false);
 set local role authenticated;
 select results_eq(
-  $$ select charge_id, created from public.create_charge('lacre', 'rd-4',
+  $$ select charge_id, created from public.create_charge('lazefore', 'rd-4',
      'Sello', 1500, 'COP', 'dddddddd-0000-0000-0000-000000000004', 'Ana',
-     'ana@rd.test', 'natural', 'https://panel.lacre.test/reserva/rd-4') $$,
+     'ana@rd.test', 'natural', 'https://panel.lazefore.test/reserva/rd-4') $$,
   $$ values ('dddddddd-1111-0000-0000-000000000004'::uuid, false) $$,
   'una clave anterior a la URL de retorno, con una URL, devuelve el original'
 );
@@ -129,49 +129,49 @@ select results_eq(
 -- Solo https (o http en 127.0.0.1/localhost) y de un origen permitido para
 -- el `source`, aunque se llame por PostgREST: evita redirecciones abiertas.
 select throws_ok(
-  $$ select public.create_charge('lacre', 'rd-5', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'rd-5', 'Sello', 1500, 'COP',
      gen_random_uuid(), 'Ana', 'ana@rd.test', 'natural',
      'https://evil.test/reserva/rd-5') $$,
   '23514', null, 'rechaza un origen no permitido'
 );
 select throws_ok(
-  $$ select public.create_charge('lacre', 'rd-5', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'rd-5', 'Sello', 1500, 'COP',
      gen_random_uuid(), 'Ana', 'ana@rd.test', 'natural',
-     'https://panel.lacre.test.evil.test/reserva/rd-5') $$,
+     'https://panel.lazefore.test.evil.test/reserva/rd-5') $$,
   '23514', null, 'rechaza un subdominio falso del origen permitido'
 );
 select throws_ok(
-  $$ select public.create_charge('lacre', 'rd-5', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'rd-5', 'Sello', 1500, 'COP',
      gen_random_uuid(), 'Ana', 'ana@rd.test', 'natural',
-     'https://panel.lacre.test@evil.test/reserva/rd-5') $$,
+     'https://panel.lazefore.test@evil.test/reserva/rd-5') $$,
   '23514', null, 'rechaza usuario en la URL'
 );
 select throws_ok(
-  $$ select public.create_charge('lacre', 'rd-5', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'rd-5', 'Sello', 1500, 'COP',
      gen_random_uuid(), 'Ana', 'ana@rd.test', 'natural',
-     'https://panel.lacre.test:8443/reserva/rd-5') $$,
+     'https://panel.lazefore.test:8443/reserva/rd-5') $$,
   '23514', null, 'rechaza otro puerto del origen permitido'
 );
 select throws_ok(
-  $$ select public.create_charge('lacre', 'rd-5', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'rd-5', 'Sello', 1500, 'COP',
      gen_random_uuid(), 'Ana', 'ana@rd.test', 'natural',
      'http://localhost:9999/reserva/rd-5') $$,
   '23514', null, 'rechaza http local de un origen no permitido'
 );
 select throws_ok(
-  $$ select public.create_charge('lacre', 'rd-5', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'rd-5', 'Sello', 1500, 'COP',
      gen_random_uuid(), 'Ana', 'ana@rd.test', 'natural',
      'javascript:alert(1)') $$,
   '23514', null, 'rechaza una URL que no es http(s)'
 );
 select throws_ok(
-  $$ select public.create_charge('lacre', 'rd-5', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'rd-5', 'Sello', 1500, 'COP',
      gen_random_uuid(), 'Ana', 'ana@rd.test', 'natural',
-     'http://panel.lacre.test/reserva/rd-5') $$,
+     'http://panel.lazefore.test/reserva/rd-5') $$,
   '23514', null, 'rechaza http fuera de local'
 );
 select lives_ok(
-  $$ select public.create_charge('lacre', 'rd-6', 'Sello', 1500, 'COP',
+  $$ select public.create_charge('lazefore', 'rd-6', 'Sello', 1500, 'COP',
      gen_random_uuid(), 'Ana', 'ana@rd.test', 'natural',
      'http://127.0.0.1:5173/reserva/rd-6') $$,
   'acepta http en 127.0.0.1'
