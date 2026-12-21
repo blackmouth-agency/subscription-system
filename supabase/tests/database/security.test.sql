@@ -97,7 +97,7 @@ select function_privs_are('public', 'reconcile_wompi_transaction', array['jsonb'
   'anon', array[]::text[], 'anon no concilia');
 select function_privs_are('public', 'request_wompi_reconciliation', array[]::text[],
   'service_role', array[]::text[], 'solo pg_cron inicia la conciliación programada');
--- Aviso de pago a Lacre (lacre#14): solo el despachador, con la llave secreta.
+-- Aviso de pago a Lazefore (lazefore#14): solo el despachador, con la llave secreta.
 select table_privs_are('public', 'charge_notifications', 'anon', array[]::text[],
   'anon no tiene permisos sobre charge_notifications');
 select table_privs_are('public', 'charge_notifications', 'authenticated',

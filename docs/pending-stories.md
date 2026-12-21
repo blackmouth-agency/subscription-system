@@ -2,7 +2,7 @@
 
 Historias que faltan para cubrir `specs.md` (MVP-PAG-12 a PAG-16 y la sección 5.7), separadas de `stories.md` al cerrar la historia 14. Conservan su número para que sigan valiendo las referencias de `qa.md`, `STACK.md` y `stories.md`. Se implementan en orden, igual que las de `stories.md`; las marcadas con ⚠ dependen de una pregunta abierta de `qa.md`.
 
-Antes de la 15 va LACRE-1 (Plane, proyecto Lacre, subhistorias LACRE-4 a LACRE-9): cobros únicos para los pedidos de Lacre, sin suscripción, con el rol Manager y el usuario de servicio Lacre-Manager. Deja hechos y genéricos el webhook de Wompi (`wompi_events`, firma, `unique (transaction_id, status)`) y la conciliación (botón del admin y tarea diaria). Las historias 15 a 17 ya no los crean: los extienden a las mensualidades.
+Antes de la 15 va LACRE-1 (Plane, proyecto Lacre, subhistorias LACRE-4 a LACRE-9): cobros únicos para los pedidos de Lazefore, sin suscripción, con el rol Manager y el usuario de servicio Lazefore-Manager. Deja hechos y genéricos el webhook de Wompi (`wompi_events`, firma, `unique (transaction_id, status)`) y la conciliación (botón del admin y tarea diaria). Las historias 15 a 17 ya no los crean: los extienden a las mensualidades.
 
 Después de LACRE-1 va LACRE-10 (Plane, subhistorias LACRE-11 a LACRE-13): cada cobro único con su Cliente, cobros únicos de Servicios creados por el admin y Socio asociado a mano con comisión por porcentaje. LACRE-11 va antes de LACRE-2.
 

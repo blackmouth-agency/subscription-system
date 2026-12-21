@@ -13,7 +13,7 @@ Unidad: centavos (COP × 100).
 - El `sku` NO viaja en el webhook. Se ata la mensualidad guardando el
   `payment_link_id` (el webhook y `GET /transactions` lo traen).
 - `redirect_url` opcional: a dónde vuelve el cliente al terminar el pago
-  (#57, ver `docs/lacre.md`). No probado en el sandbox.
+  (#57, ver `docs/lazefore.md`). No probado en el sandbox.
 - `reference` la genera Wompi (`<link_id>_<epoch>_<azar>`); no se puede imponer.
 - Desactivar: `PATCH /payment_links/<id>` `{"active":false}` → sirve cuando se
   registra un pago manual antes.
@@ -70,7 +70,7 @@ máx. 200). Con llave privada.
 - (LACRE-7, 2026-12-10) El filtro es por día: `from_date` y `until_date` en
   `YYYY-MM-DD`, ambos incluidos; si se manda hora, se ignora. Sin fechas
   responde `INPUT_VALIDATION_ERROR`. `meta.total_results` da el total para paginar. La
-  conciliación usa desde hace 3 días hasta mañana (`docs/lacre.md`).
+  conciliación usa desde hace 3 días hasta mañana (`docs/lazefore.md`).
 
 ## 7. Costo de pasarela — NO viene
 Ni la transacción ni el webhook traen comisión. Hay que calcularla con tarifa

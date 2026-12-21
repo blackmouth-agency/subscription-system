@@ -18,11 +18,11 @@ Lo que un Cliente debe por un periodo de su **Suscripción**.
 _Avoid_: cuota, installment
 
 **Cobro único**:
-Pago de una sola vez que se le cobra a un Cliente por una venta, por ejemplo un pedido de Lacre o la landing de un Proyecto.
+Pago de una sola vez que se le cobra a un Cliente por una venta, por ejemplo un pedido de Lazefore o la landing de un Proyecto.
 _Avoid_: charge, pago único
 
 **Origen**:
-Sistema o Producto digital por el que nace un **Cobro único**, por ejemplo Lacre o Servicios.
+Sistema o Producto digital por el que nace un **Cobro único**, por ejemplo Lazefore o Servicios.
 _Avoid_: fuente
 
 **Pago**:

@@ -54,7 +54,7 @@ const seedCharge = (s: Seed) =>
   withSql(async (sql) => {
     const [row] = await sql`insert into public.charges (source,
         external_order_id, concept, amount, status, review_reason, created_at)
-      values ('lacre', ${s.order}, ${s.concept ?? "Sello"},
+      values ('lazefore', ${s.order}, ${s.concept ?? "Sello"},
         ${s.amount ?? 1500}, ${s.status ?? "pending"},
         ${s.review_reason ?? null}, ${s.created_at ?? new Date().toISOString()})
       returning id`;
@@ -312,7 +312,7 @@ Deno.test("admin: filtra por origen y por fecha de creación en Bogotá", async 
     `${prefix}-3`,
     `${prefix}-2`,
   ]);
-  assertEquals((await orders({ source: "lacre" })).length, 3);
+  assertEquals((await orders({ source: "lazefore" })).length, 3);
   const invalid: Record<string, string>[] = [
     { source: "otro" },
     { from: "2026-12-03", to: "2026-12-01" },
@@ -390,7 +390,7 @@ Deno.test("admin: lista los cobros únicos con sus datos", async () => {
   assertEquals(body.rows.length, 1);
   const row = body.rows[0];
   assertEquals(row.id, id);
-  assertEquals(row.source, "lacre");
+  assertEquals(row.source, "lazefore");
   assertEquals(row.external_order_id, `${prefix}-1`);
   assertEquals(row.concept, "Sello de lacre");
   assertEquals(row.amount, 25000);

@@ -13,11 +13,11 @@ const timeoutMs = 10_000;
 
 type Notification = { id: string; payload: unknown };
 
-// Lacre no conoce el pedido (404) o el monto no es su total (409): reintentar
+// Lazefore no conoce el pedido (404) o el monto no es su total (409): reintentar
 // no cambia nada.
 const finalStatuses = [404, 409];
 
-/** Resultado de un envío: `error` nulo si Lacre lo recibió; `final` si lo
+/** Resultado de un envío: `error` nulo si Lazefore lo recibió; `final` si lo
  * rechazó y no se reintenta. */
 type Sent = { error: string | null; final: boolean };
 
@@ -26,7 +26,7 @@ const hex = (bytes: ArrayBuffer) =>
     .map((b) => b.toString(16).padStart(2, "0")).join("");
 
 // Firma del aviso: `t=<segundos>,v1=<HMAC-SHA256 hex de "<t>.<cuerpo>">` con
-// el secreto que comparte con Lacre.
+// el secreto que comparte con Lazefore.
 async function sign(secret: string, body: string) {
   const t = Math.floor(Date.now() / 1000);
   const key = await crypto.subtle.importKey(
@@ -44,7 +44,7 @@ async function sign(secret: string, body: string) {
   return `t=${t},v1=${hex(mac)}`;
 }
 
-// Envía un aviso a Lacre.
+// Envía un aviso a Lazefore.
 async function send(
   url: string,
   secret: string,
@@ -73,8 +73,8 @@ async function send(
 }
 
 // Reclama los avisos que tocan (claim_charge_notifications ya fija el
-// siguiente intento), los envía a Lacre y anota cada resultado. Un aviso que
-// falla se reintenta en el siguiente despacho que le toque, salvo que Lacre
+// siguiente intento), los envía a Lazefore y anota cada resultado. Un aviso que
+// falla se reintenta en el siguiente despacho que le toque, salvo que Lazefore
 // lo rechace.
 async function dispatch(url: string, secret: string): Promise<Dispatch> {
   const db = serviceDb();
@@ -110,12 +110,12 @@ async function dispatch(url: string, secret: string): Promise<Dispatch> {
 
 // Llega de pg_cron por pg_net, sin usuario: lo autoriza el secreto compartido
 // CHARGE_NOTIFICATIONS_SECRET (el mismo que guarda Vault). Sin la URL o el
-// secreto de Lacre no reclama nada.
+// secreto de Lazefore no reclama nada.
 const authorizeAndDispatch = factory.createMiddleware(async (c, next) => {
   const headers = c.req.valid("header" as never) as Record<string, string>;
   const secret = Deno.env.get("CHARGE_NOTIFICATIONS_SECRET");
-  const lacreUrl = Deno.env.get("LACRE_EVENTS_URL");
-  const lacreSecret = Deno.env.get("LACRE_EVENTS_SECRET");
+  const lazeforeUrl = Deno.env.get("LAZEFORE_EVENTS_URL");
+  const lazeforeSecret = Deno.env.get("LAZEFORE_EVENTS_SECRET");
   if (!secret) {
     console.error("Falta CHARGE_NOTIFICATIONS_SECRET");
     throw internalError();
@@ -123,11 +123,11 @@ const authorizeAndDispatch = factory.createMiddleware(async (c, next) => {
   if (!(await sameSecret(headers["x-dispatch-secret"], secret))) {
     throw new HTTPException(401, { message: "Sin acceso" });
   }
-  if (!lacreUrl || !lacreSecret) {
-    console.error("Falta LACRE_EVENTS_URL o LACRE_EVENTS_SECRET");
+  if (!lazeforeUrl || !lazeforeSecret) {
+    console.error("Falta LAZEFORE_EVENTS_URL o LAZEFORE_EVENTS_SECRET");
     throw internalError();
   }
-  c.set("dispatch", await dispatch(lacreUrl, lacreSecret));
+  c.set("dispatch", await dispatch(lazeforeUrl, lazeforeSecret));
   await next();
 });
 
