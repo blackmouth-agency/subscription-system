@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(74);
+select plan(80);
 
 select is_empty(
   $$ select c.relname::text
@@ -114,13 +114,34 @@ select function_privs_are('public', 'finish_charge_notification',
 select function_privs_are('public', 'request_charge_notifications_dispatch',
   array[]::text[], 'service_role', array[]::text[],
   'solo pg_cron pide el despacho de los avisos');
--- Cobro único con su Cliente (LACRE-11): el Manager (lo exige adentro).
+-- Cobro único con su Cliente (LACRE-11) y URL de retorno (#57): el Manager
+-- (lo exige adentro).
 select function_privs_are('public', 'create_charge',
-  array['text', 'text', 'text', 'integer', 'text', 'uuid', 'text', 'text', 'text'],
+  array['text', 'text', 'text', 'integer', 'text', 'uuid', 'text', 'text', 'text',
+    'text'],
   'authenticated', array['EXECUTE'], 'authenticated crea cobros si es manager');
 select function_privs_are('public', 'create_charge',
-  array['text', 'text', 'text', 'integer', 'text', 'uuid', 'text', 'text', 'text'],
+  array['text', 'text', 'text', 'integer', 'text', 'uuid', 'text', 'text', 'text',
+    'text'],
   'anon', array[]::text[], 'anon no crea cobros');
+select hasnt_function('public', 'create_charge',
+  array['text', 'text', 'text', 'integer', 'text', 'uuid', 'text', 'text', 'text'],
+  'la create_charge sin URL de retorno ya no existe');
+select function_privs_are('public', 'is_valid_redirect_url', array['text'],
+  'authenticated', array[]::text[],
+  'authenticated no llama a is_valid_redirect_url');
+select function_privs_are('public', 'is_allowed_redirect_url',
+  array['text', 'text'], 'authenticated', array[]::text[],
+  'authenticated no llama a is_allowed_redirect_url');
+select function_privs_are('public', 'charge_request_matches',
+  array['charge_requests', 'text', 'text', 'text', 'integer', 'text', 'text',
+    'text', 'text', 'text'], 'authenticated', array[]::text[],
+  'authenticated no llama a charge_request_matches');
+select table_privs_are('public', 'charge_redirect_origins', 'anon',
+  array[]::text[], 'anon no tiene permisos sobre charge_redirect_origins');
+select table_privs_are('public', 'charge_redirect_origins', 'authenticated',
+  array[]::text[],
+  'authenticated no tiene permisos sobre charge_redirect_origins');
 select function_privs_are('public', 'find_or_create_charge_client',
   array['text', 'text', 'text'], 'authenticated', array[]::text[],
   'authenticated no crea Clientes sin pasar por create_charge()');

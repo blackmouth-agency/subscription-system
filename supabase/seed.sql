@@ -48,3 +48,10 @@ insert into auth.identities (
 
 insert into public.managers (user_id)
 values ('a0000000-0000-0000-0000-000000000002');
+
+-- Solo local: orígenes a los que Wompi puede devolver al cliente de Lacre
+-- (#57), el panel de Lacre en desarrollo. En la nube se insertan con
+-- docs/lacre.md.
+insert into public.charge_redirect_origins (source, origin) values
+  ('lacre', 'http://127.0.0.1:5173'),
+  ('lacre', 'http://localhost:5173');

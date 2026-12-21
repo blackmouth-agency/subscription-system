@@ -25,6 +25,7 @@ type Plan = {
     amount: number;
     currency: string;
     expires_at: string;
+    redirect_url: string | null;
   } | null;
   busy: boolean;
   deactivate: { id: string; wompi_link_id: string }[];
@@ -85,6 +86,7 @@ async function ensureLink(db: SupabaseClient, charge: Charge) {
         currency: link.currency,
         expiresAt: new Date(link.expires_at).toISOString(),
         sku: charge.id,
+        redirectUrl: link.redirect_url,
       });
     } catch (e) {
       console.error(e);
@@ -126,6 +128,7 @@ const authorizeAndCreate = factory.createMiddleware(async (c, next) => {
     p_client_name: body.client.name,
     p_client_email: body.client.email,
     p_client_type: body.client.type,
+    p_redirect_url: body.redirect_url ?? null,
   });
   if (error) throw rpcError(error);
   const [{ charge_id, created }] = data as {

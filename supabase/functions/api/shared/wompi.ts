@@ -31,7 +31,8 @@ async function call(method: string, path: string, body?: unknown) {
   };
 }
 
-// Enlace de uso único, de monto fijo en COP, que vence en `expiresAt`.
+// Enlace de uso único, de monto fijo en COP, que vence en `expiresAt`. Con
+// `redirectUrl`, Wompi devuelve ahí al cliente al terminar el pago.
 export async function createPaymentLink(link: {
   name: string;
   description: string;
@@ -39,6 +40,7 @@ export async function createPaymentLink(link: {
   currency: string;
   expiresAt: string;
   sku: string;
+  redirectUrl: string | null;
 }) {
   const { data } = await call("POST", "/payment_links", {
     name: link.name,
@@ -49,6 +51,7 @@ export async function createPaymentLink(link: {
     amount_in_cents: link.amountInCents,
     expires_at: link.expiresAt,
     sku: link.sku,
+    ...(link.redirectUrl ? { redirect_url: link.redirectUrl } : {}),
   });
   const id = String(data.id);
   return { id, url: `${config().checkoutUrl}/${id}` };

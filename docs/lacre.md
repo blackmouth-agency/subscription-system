@@ -25,7 +25,7 @@ En local, `seed.sql` crea `lacre-manager@gmail.com` / `manager123` con el rol.
 
 API (función `api`, módulo `charges`), con la sesión de Lacre-Manager:
 
-- `POST /api/charges` con `Idempotency-Key` (uuid) y `{ source: "lacre", external_order_id, concept, amount, currency?: "COP", client: { name, email, type: "commercial" | "natural" } }` (`client` desde LACRE-11, ver abajo). Responde 201 si creó el cobro y 200 si devolvió uno existente, siempre con el enlace vigente. 400 si el importe es menor a $1.500, la moneda no es COP, falta la clave, falta el Cliente o no trae nombre, correo válido y tipo; 403 si no es Manager; 409 si la clave ya se usó con otros datos o el pedido ya tiene un cobro con otro importe, moneda o concepto; 502 si Wompi no creó el enlace (reintentar con la misma clave es seguro).
+- `POST /api/charges` con `Idempotency-Key` (uuid) y `{ source: "lacre", external_order_id, concept, amount, currency?: "COP", client: { name, email, type: "commercial" | "natural" }, redirect_url? }` (`client` desde LACRE-11 y `redirect_url` desde #57, ver abajo). Responde 201 si creó el cobro y 200 si devolvió uno existente, siempre con el enlace vigente. 400 si el importe es menor a $1.500, la moneda no es COP, falta la clave, falta el Cliente o no trae nombre, correo válido y tipo, o `redirect_url` no es de un origen permitido; 403 si no es Manager; 409 si la clave ya se usó con otros datos o el pedido ya tiene un cobro con otro importe, moneda o concepto; 502 si Wompi no creó el enlace (reintentar con la misma clave es seguro).
 - `GET /api/charges/:id` (Manager o admin): `{ id, source, external_order_id, concept, amount, currency, status, created_at, link, client }`. `client` es `{ name, email, type }` o `null` si el cobro no tiene Cliente (LACRE-11). `link` es `{ id, url, expires_at }` o `null` si no hay uno sin vencer o el cobro ya no está `pending`. El GET no renueva: renueva el siguiente POST.
 
 Base:
@@ -34,7 +34,7 @@ Base:
 - `charge_links`: historial de enlaces, nunca se borran. Estados `creating` (reservado mientras se llama a Wompi), `active`, `inactive` (reemplazado; `wompi_deactivated_at` dice si ya se desactivó en Wompi) y `failed`. Índice único parcial: un solo `creating`/`active` por cobro.
 - `charge_attempts`: un intento por transacción de Wompi (`unique wompi_transaction_id`), con `gateway_fee` nulo. Lo llena el webhook de LACRE-6 (ver abajo).
 - RPC (todas exigen `is_manager()`): `create_charge` (idempotencia y un cobro por pedido, con `on conflict` para solicitudes simultáneas), `prepare_charge_link` (con el cobro bloqueado: retira los vencidos, reserva uno nuevo que vence a las 2 h si el cobro sigue `pending`, o avisa `busy` si otra solicitud lo está creando), `finish_charge_link` y `confirm_charge_links_deactivated`. `get_charge` lee con la RLS de quien consulta.
-- Enlace en Wompi: `single_use`, `amount_in_cents` = importe × 100, COP, `expires_at` = el de la base, `sku` = id del cobro, `name` = concepto, `description` = `Pedido <external_order_id>`. Probado contra el sandbox (también un `name` de 200 caracteres y la desactivación con `PATCH`).
+- Enlace en Wompi: `single_use`, `amount_in_cents` = importe × 100, COP, `expires_at` = el de la base, `sku` = id del cobro, `name` = concepto, `description` = `Pedido <external_order_id>`, `redirect_url` = la URL de retorno del cobro, si tiene (#57). Probado contra el sandbox (también un `name` de 200 caracteres y la desactivación con `PATCH`).
 - Una reserva `creating` de más de 2 minutos se da por abandonada; si Wompi sí creó ese enlace, queda `inactive` para desactivarlo.
 
 Secretos de la función `api`:
@@ -184,3 +184,26 @@ select vault.create_secret('<secreto>', 'charge_notifications_secret');
 En la nube: `npx supabase secrets set CHARGE_NOTIFICATIONS_SECRET=… LACRE_EVENTS_URL=… LACRE_EVENTS_SECRET=… --project-ref <ref>` y el `vault.create_secret` en el SQL Editor. Para ver los pendientes: `select * from charge_notifications where delivered_at is null and failed_at is null`.
 
 Pruebas: pgTAP (`charge_notifications.test.sql` y permisos en `security.test.sql`) y Deno (`charge-notifications.test.ts`, con un Lacre simulado: secreto del despacho, aviso firmado entregado una vez, reintento tras un 500, rechazo 404/409 sin reintento, Lacre caído y falta de configuración).
+
+## URL de retorno después de pagar (#57)
+
+Al terminar el pago, Wompi devuelve al cliente a la URL que pidió el sistema de origen (`redirect_url` del payment link, opcional en la [documentación de Wompi](https://docs.wompi.co/docs/colombia/links-de-pago/)). Sin ella el cliente se queda en la página de Wompi.
+
+- `POST /api/charges` acepta `redirect_url` (opcional, máx. 2000 caracteres). Lacre envía `<LACRE_PANEL_URL>/reserva/<pedido>` para el pedido y `<LACRE_PANEL_URL>/ajuste/<id>` para un cobro de ajuste.
+- La API la normaliza (`URL.href`: host en minúsculas, sin el puerto por defecto, `\` como `/`) y la guarda así. Solo se acepta si es `https` (o `http` en `127.0.0.1`/`localhost`, para local), sin usuario ni clave, y su origen (esquema, host y puerto) está en `charge_redirect_origins` para el `source`. Otra URL: 400 sin crear nada. Así nadie usa Economía para redirigir a otro sitio.
+- La revisión la hace `create_charge` (23514), no la API: también protege a quien llame la RPC por PostgREST. La API solo exige que sea una URL.
+- El cobro guarda la URL y cada enlace la copia (`charges.redirect_url`, `charge_links.redirect_url`): un enlace renovado conserva la misma. Otra `Idempotency-Key` para el mismo pedido con otra URL devuelve el mismo cobro con su URL original (el «un cobro por pedido» no la compara).
+- Idempotencia: la URL es un dato más (`charge_request_matches`). La misma clave con otra URL, o con URL cuando se guardó sin ella (o al revés): 409. Las claves guardadas antes de este cambio (`charge_requests.compares_redirect_url = false`) no se comparan por URL, porque Lacre reintenta con el id del pedido para renovar el enlace; sus cobros siguen sin URL.
+- La respuesta del `POST` y el `GET` no cambian. El regreso a la URL no confirma el pago: el estado lo da el webhook (`GET /api/charges/:id`). No está probado contra el sandbox qué parámetros añade Wompi a la URL; no hay que depender de ellos.
+- `create_charge(…, p_redirect_url default null)` reemplaza a la de nueve parámetros, que se borra en la misma migración (excepción a «agregar y borrar en otro despliegue»: las dos firmas a la vez serían ambiguas). La API anterior sigue funcionando porque llama por nombre y no envía `p_redirect_url`.
+
+Orígenes permitidos (`charge_redirect_origins`, RLS sin permisos para `anon` ni `authenticated`): solo por SQL, como los roles. En local, `seed.sql` pone `http://127.0.0.1:5173` y `http://localhost:5173`. En la nube, con el panel de Lacre:
+
+```sql
+insert into public.charge_redirect_origins (source, origin)
+values ('lacre', 'https://<panel de Lacre>');
+```
+
+El origen va sin barra final, con el host en minúsculas y sin el puerto por defecto (un `check` lo exige). Sin orígenes no se acepta ninguna URL.
+
+Pruebas: pgTAP (`charge_redirect.test.sql` y permisos en `security.test.sql`) y Deno (`charges.test.ts`: Wompi simulado recibe la URL, renovación con la misma URL, sin URL, `http` local, URL normalizada, URLs no permitidas e idempotencia).
