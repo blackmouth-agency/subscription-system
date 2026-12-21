@@ -1,0 +1,160 @@
+// #61: webhook de Wompi sobre D1 local. Cobro único con Socio: el evento
+// firmado confirma el Pago y registra el Reparto según el Acuerdo; repetirlo
+// tras perder la respuesta no duplica nada. Cada prueba crea sus datos.
+import { env, exports } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { wompiChecksum } from "../src/shared/wompi-signature.ts";
+
+const secret = "test_events_simulado";
+const db = env.DB;
+
+type Transaction = {
+  id: string;
+  status: string;
+  amount_in_cents: number;
+  currency: string;
+  payment_link_id: string;
+  reference: string;
+  payment_method_type: string;
+};
+
+// Un evento como los del sandbox, firmado con `key`.
+async function signedEvent(tx: Transaction, key = secret) {
+  const event = {
+    event: "transaction.updated",
+    data: { transaction: tx },
+    environment: "test",
+    signature: {
+      properties: [
+        "transaction.id",
+        "transaction.status",
+        "transaction.amount_in_cents",
+      ],
+      checksum: "",
+    },
+    timestamp: Math.floor(Date.now() / 1000),
+    sent_at: new Date().toISOString(),
+  };
+  event.signature.checksum = await wompiChecksum(event, key);
+  return event;
+}
+
+function send(event: unknown) {
+  return exports.default.fetch("http://localhost/api/wompi/events", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(event),
+  });
+}
+
+// Cobro único pending con un enlace vigente y un Socio con Acuerdo del
+// `percent` %.
+async function newChargeWithPartner(amount: number, percent: number) {
+  const partnerId = crypto.randomUUID();
+  const agreementId = crypto.randomUUID();
+  const chargeId = crypto.randomUUID();
+  const linkId = `test_${crypto.randomUUID().slice(0, 8)}`;
+  await db.batch([
+    db.prepare("insert into partners (id, name) values (?, ?)")
+      .bind(partnerId, `Socio ${partnerId.slice(0, 4)}`),
+    db.prepare(`insert into agreements (id, partner_id, commission_percent)
+      values (?, ?, ?)`).bind(agreementId, partnerId, percent),
+    db.prepare(`insert into charges (id, source, external_order_id, concept,
+        amount, agreement_id)
+      values (?, 'services', ?, 'Landing', ?, ?)`)
+      .bind(chargeId, `pedido-${chargeId}`, amount, agreementId),
+    db.prepare(`insert into charge_links (id, charge_id, wompi_link_id)
+      values (?, ?, ?)`).bind(crypto.randomUUID(), chargeId, linkId),
+  ]);
+  return { id: chargeId, partnerId, linkId, amount };
+}
+
+const approved = (charge: { linkId: string; amount: number }): Transaction => ({
+  id: `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`,
+  status: "APPROVED",
+  amount_in_cents: charge.amount * 100,
+  currency: "COP",
+  payment_link_id: charge.linkId,
+  reference: `${charge.linkId}_${Date.now()}`,
+  payment_method_type: "CARD",
+});
+
+// Estado financiero persistido del cobro: el cobro, sus Pagos y Repartos.
+async function ledgerOf(chargeId: string) {
+  const charge = await db.prepare(
+    "select status, paid_payment_id from charges where id = ?",
+  ).bind(chargeId).first();
+  const { results: payments } = await db.prepare(`select id,
+      wompi_transaction_id, amount, currency, receiver, partner_id
+    from payments where charge_id = ?`).bind(chargeId).all();
+  const { results: splits } = await db.prepare(`select s.payment_id,
+      s.partner_id, s.commission_percent, s.commission_amount,
+      s.agency_amount
+    from payment_splits s join payments p on p.id = s.payment_id
+    where p.charge_id = ?`).bind(chargeId).all();
+  return { charge, payments, splits };
+}
+
+describe("POST /api/wompi/events con D1 local", () => {
+  it("confirma el Pago y registra el Reparto según el Acuerdo", async () => {
+    const charge = await newChargeWithPartner(150_000, 15);
+    const tx = approved(charge);
+
+    const res = await send(await signedEvent(tx));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ received: true, duplicate: false });
+    const { charge: row, payments, splits } = await ledgerOf(charge.id);
+    expect(payments).toEqual([{
+      id: expect.any(String),
+      wompi_transaction_id: tx.id,
+      amount: 150_000,
+      currency: "COP",
+      receiver: "agency",
+      partner_id: charge.partnerId,
+    }]);
+    expect(row).toEqual({ status: "paid", paid_payment_id: payments[0].id });
+    expect(splits).toEqual([{
+      payment_id: payments[0].id,
+      partner_id: charge.partnerId,
+      commission_percent: 15,
+      commission_amount: 22_500,
+      agency_amount: 127_500,
+    }]);
+  });
+
+  it("un evento con otra firma no registra nada", async () => {
+    const charge = await newChargeWithPartner(150_000, 15);
+
+    const res = await send(await signedEvent(approved(charge), "otro"));
+
+    expect(res.status).toBe(401);
+    expect(await ledgerOf(charge.id)).toEqual({
+      charge: { status: "pending", paid_payment_id: null },
+      payments: [],
+      splits: [],
+    });
+  });
+
+  it("repetir el evento tras perder la respuesta no duplica nada", async () => {
+    const charge = await newChargeWithPartner(99_999, 10);
+    const event = await signedEvent(approved(charge));
+
+    // La primera respuesta se pierde: nadie la lee.
+    await (await send(event)).body?.cancel();
+    const first = await ledgerOf(charge.id);
+    const retry = await send(event);
+
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual({ received: true, duplicate: true });
+    const again = await ledgerOf(charge.id);
+    expect(again).toEqual(first);
+    expect(again.charge?.status).toBe("paid");
+    expect(again.payments).toHaveLength(1);
+    expect(again.payments[0].amount).toBe(99_999);
+    expect(again.splits).toEqual([expect.objectContaining({
+      commission_amount: 9_999,
+      agency_amount: 90_000,
+    })]);
+  });
+});

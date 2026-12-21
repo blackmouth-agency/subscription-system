@@ -1,0 +1,11 @@
+import type { D1Migration } from "cloudflare:test";
+
+// Bindings que solo existen en las pruebas (vitest.config.ts).
+declare global {
+  namespace Cloudflare {
+    interface Env {
+      WOMPI_EVENTS_SECRET: string;
+      TEST_MIGRATIONS: D1Migration[];
+    }
+  }
+}
