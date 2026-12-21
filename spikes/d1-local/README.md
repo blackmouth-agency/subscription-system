@@ -22,8 +22,12 @@ npm run check   # tipos (genera worker-configuration.d.ts)
   estado, un único Pago y Reparto.
 - Firma inválida: 401 y nada registrado.
 
-Pendiente: confirmaciones concurrentes (#62) y fallo dentro del registro
-con reintento (#63).
+- Fallo dentro del registro (#63): un trigger creado solo por la prueba
+  aborta el insert del Reparto de ese cobro. Respuesta 500, el Cobro sigue
+  pendiente, sin evento, Pago ni Reparto. Al retirar el trigger, el mismo
+  evento registra un solo Pago y Reparto completos (`duplicate: false`).
+
+Pendiente: confirmaciones concurrentes (#62).
 
 ## Cómo resuelve D1 lo que en Postgres hace la RPC
 
