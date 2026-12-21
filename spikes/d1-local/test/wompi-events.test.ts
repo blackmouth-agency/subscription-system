@@ -47,6 +47,31 @@ function send(event: unknown) {
   });
 }
 
+// Envía `event` dos veces sin esperar ninguna respuesta. Los cuerpos llegan
+// por streams que se cierran juntos cuando las dos peticiones ya están en
+// curso, así las confirmaciones se procesan a la vez. Con dos `send`
+// seguidos, la D1 local termina la primera antes de empezar la segunda y la
+// prueba no ejercería la concurrencia.
+async function sendTwiceAtOnce(event: unknown) {
+  const body = new TextEncoder().encode(JSON.stringify(event));
+  const pipes = [new TransformStream(), new TransformStream()];
+  const responses = pipes.map((pipe) =>
+    exports.default.fetch("http://localhost/api/wompi/events", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: pipe.readable,
+    })
+  );
+  // Margen para que el runtime entregue las dos peticiones al Worker.
+  await scheduler.wait(50);
+  await Promise.all(pipes.map(async (pipe) => {
+    const writer = pipe.writable.getWriter();
+    await writer.write(body);
+    await writer.close();
+  }));
+  return Promise.all(responses);
+}
+
 // Cobro único pending con un enlace vigente y un Socio con Acuerdo del
 // `percent` %.
 async function newChargeWithPartner(amount: number, percent: number) {
@@ -156,5 +181,42 @@ describe("POST /api/wompi/events con D1 local", () => {
       commission_amount: 9_999,
       agency_amount: 90_000,
     })]);
+  });
+
+  // #62: Wompi reenvía la confirmación antes de recibir la primera respuesta.
+  it("dos confirmaciones simultáneas registran un solo Pago", async () => {
+    const charge = await newChargeWithPartner(250_000, 12);
+    const tx = approved(charge);
+    const event = await signedEvent(tx);
+
+    const responses = await sendTwiceAtOnce(event);
+
+    expect(responses.map((r) => r.status)).toEqual([200, 200]);
+    const bodies = await Promise.all(responses.map((r) => r.json()));
+    expect(bodies).toEqual(expect.arrayContaining([
+      { received: true, duplicate: false },
+      { received: true, duplicate: true },
+    ]));
+    const { charge: row, payments, splits } = await ledgerOf(charge.id);
+    expect(payments).toEqual([{
+      id: expect.any(String),
+      wompi_transaction_id: tx.id,
+      amount: 250_000,
+      currency: "COP",
+      receiver: "agency",
+      partner_id: charge.partnerId,
+    }]);
+    expect(splits).toEqual([{
+      payment_id: payments[0].id,
+      partner_id: charge.partnerId,
+      commission_percent: 12,
+      commission_amount: 30_000,
+      agency_amount: 220_000,
+    }]);
+    expect(row).toEqual({ status: "paid", paid_payment_id: payments[0].id });
+    const events = await db.prepare(
+      "select count(*) as n from wompi_events where transaction_id = ?",
+    ).bind(tx.id).first("n");
+    expect(events).toBe(1);
   });
 });

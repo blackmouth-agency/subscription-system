@@ -22,8 +22,19 @@ npm run check   # tipos (genera worker-configuration.d.ts)
   estado, un único Pago y Reparto.
 - Firma inválida: 401 y nada registrado.
 
-Pendiente: confirmaciones concurrentes (#62) y fallo dentro del registro
-con reintento (#63).
+## Confirmaciones simultáneas (#62)
+
+- Dos envíos del mismo evento sin esperar respuesta: ambos 200 (uno
+  `duplicate: false`, otro `true`), un evento, un Pago, un Reparto con la
+  Comisión del Acuerdo y el Cobro pagado.
+- Con dos `fetch` seguidos la D1 local termina la primera petición antes de
+  empezar la segunda: no hay concurrencia real. La prueba mantiene abiertos
+  los cuerpos y los cierra juntos tras 50 ms, para que las dos peticiones se
+  intercalen en el Worker.
+- Si se quitan a la vez el `batch` y las restricciones `unique`, solo falla
+  esta prueba (se duplica el Pago). Cada defensa sola basta en local.
+
+Pendiente: fallo dentro del registro con reintento (#63).
 
 ## Cómo resuelve D1 lo que en Postgres hace la RPC
 
