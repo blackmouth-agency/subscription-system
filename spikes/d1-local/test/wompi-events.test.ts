@@ -1,6 +1,8 @@
-// #61: webhook de Wompi sobre D1 local. Cobro único con Socio: el evento
-// firmado confirma el Pago y registra el Reparto según el Acuerdo; repetirlo
-// tras perder la respuesta no duplica nada. Cada prueba crea sus datos.
+// #61, #62, #63: webhook de Wompi sobre D1 local. Cobro único con Socio:
+// el evento firmado confirma el Pago y registra el Reparto según el
+// Acuerdo; repetirlo tras perder la respuesta, enviarlo dos veces a la vez o
+// reintentarlo tras un fallo a mitad no duplica ni deja nada parcial. Cada
+// prueba crea sus datos.
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { wompiChecksum } from "../src/shared/wompi-signature.ts";
@@ -120,6 +122,17 @@ async function ledgerOf(chargeId: string) {
   return { charge, payments, splits };
 }
 
+// Falla inducida solo desde la prueba, sin controles públicos: un trigger
+// que aborta el insert del Reparto de este cobro, a mitad del registro.
+async function failSplitOf(chargeId: string) {
+  const name = `fail_split_${chargeId.replaceAll("-", "")}`;
+  await db.prepare(`create trigger ${name} before insert on payment_splits
+    when new.payment_id in
+      (select id from payments where charge_id = '${chargeId}')
+    begin select raise(abort, 'fallo inducido'); end`).run();
+  return () => db.prepare(`drop trigger ${name}`).run();
+}
+
 describe("POST /api/wompi/events con D1 local", () => {
   it("confirma el Pago y registra el Reparto según el Acuerdo", async () => {
     const charge = await newChargeWithPartner(150_000, 15);
@@ -219,4 +232,47 @@ describe("POST /api/wompi/events con D1 local", () => {
     ).bind(tx.id).first("n");
     expect(events).toBe(1);
   });
+
+  // #63: falla el registro a mitad del batch y Wompi reintenta.
+  it("un fallo antes del Reparto no deja nada y el reintento lo completa",
+    async () => {
+      const charge = await newChargeWithPartner(200_000, 20);
+      const event = await signedEvent(approved(charge));
+      const removeFailure = await failSplitOf(charge.id);
+
+      const failed = await send(event);
+
+      expect(failed.status).toBe(500);
+      expect(await ledgerOf(charge.id)).toEqual({
+        charge: { status: "pending", paid_payment_id: null },
+        payments: [],
+        splits: [],
+      });
+      const events = await db.prepare(
+        "select count(*) as n from wompi_events where transaction_id = ?",
+      ).bind(event.data.transaction.id).first("n");
+      expect(events).toBe(0);
+
+      await removeFailure();
+      const retry = await send(event);
+
+      expect(retry.status).toBe(200);
+      expect(await retry.json()).toEqual({ received: true, duplicate: false });
+      const { charge: row, payments, splits } = await ledgerOf(charge.id);
+      expect(payments).toEqual([expect.objectContaining({
+        wompi_transaction_id: event.data.transaction.id,
+        amount: 200_000,
+        receiver: "agency",
+        partner_id: charge.partnerId,
+      })]);
+      expect(row).toEqual({ status: "paid", paid_payment_id: payments[0].id });
+      expect(splits).toEqual([{
+        payment_id: payments[0].id,
+        partner_id: charge.partnerId,
+        commission_percent: 20,
+        commission_amount: 40_000,
+        agency_amount: 160_000,
+      }]);
+    },
+  );
 });

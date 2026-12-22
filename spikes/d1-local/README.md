@@ -34,7 +34,12 @@ npm run check   # tipos (genera worker-configuration.d.ts)
 - Si se quitan a la vez el `batch` y las restricciones `unique`, solo falla
   esta prueba (se duplica el Pago). Cada defensa sola basta en local.
 
-Pendiente: fallo dentro del registro con reintento (#63).
+## Fallo dentro del registro (#63)
+
+- Un trigger creado solo por la prueba aborta el insert del Reparto de ese
+  cobro. Respuesta 500, el Cobro sigue
+  pendiente, sin evento, Pago ni Reparto. Al retirar el trigger, el mismo
+  evento registra un solo Pago y Reparto completos (`duplicate: false`).
 
 ## Cómo resuelve D1 lo que en Postgres hace la RPC
 
