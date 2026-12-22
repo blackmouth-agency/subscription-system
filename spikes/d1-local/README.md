@@ -27,19 +27,21 @@ npm run check   # tipos (genera worker-configuration.d.ts)
 - Dos envíos del mismo evento sin esperar respuesta: ambos 200 (uno
   `duplicate: false`, otro `true`), un evento, un Pago, un Reparto con la
   Comisión del Acuerdo y el Cobro pagado.
-- Con dos `fetch` seguidos la D1 local termina la primera petición antes de
-  empezar la segunda: no hay concurrencia real. La prueba envuelve, solo
-  mientras envía, los métodos de D1 (`batch` y `run`/`first`/`all`/`raw` de
-  las sentencias preparadas), cuyos prototipos comparte con el Worker en el
-  mismo isolate. La primera llamada a D1 de cada petición espera en una
-  barrera hasta que llegue la otra; así las dos confirmaciones se procesan
-  a la vez sin depender de un temporizador ni de controles en el Worker. Si
-  en 2 s no llega la segunda, la prueba falla con «sin solapamiento», y
-  además afirma que las dos peticiones esperaron juntas.
+- Lanzar dos `fetch` sin esperar no garantiza que se solapen. Solo durante
+  la prueba, cada entrada al handler recibe una marca (`AsyncLocalStorage`).
+  Las llamadas a `batch`, `run`, `first`, `all` y `raw` esperan antes de
+  ejecutar D1. La barrera registra cuántas marcas distintas esperan al
+  abrirse: deben ser dos. Un `Promise.all` dentro de una petición no basta.
+  El tope de 2 s solo hace fallar la prueba; nunca libera los envíos.
+- Esto demuestra solapamiento en la entrada a D1, no ejecución simultánea
+  de SQL. Tras abrir la barrera, el orden depende de la cola de D1 local.
 - Mutaciones (en una copia, 5 corridas cada una):
   - Sin `batch` (sentencias sueltas con `run`, o `run` y luego `first`, o
     `all`) y sin `unique` en `payments`: falla esta prueba 5/5 (dos Pagos) y
     también la del fallo a mitad (#63), que exige el `batch`.
+  - Sin ambas defensas, dos lecturas `first` iniciales en paralelo, sean
+    del Cobro y del Pago o consultas sin relación: dos Pagos en 5/5 por
+    variante.
   - Solo sin `batch`, con los `unique`: esta prueba pasa; falla solo la
     de #63.
   - Solo sin `unique`, con el `batch`: todo pasa. En local, cada defensa

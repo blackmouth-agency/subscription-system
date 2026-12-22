@@ -3,8 +3,10 @@
 // Acuerdo; repetirlo tras perder la respuesta, enviarlo dos veces a la vez o
 // reintentarlo tras un fallo a mitad no duplica ni deja nada parcial. Cada
 // prueba crea sus datos.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import worker from "../src/index.ts";
 import { wompiChecksum } from "../src/shared/wompi-signature.ts";
 
 const secret = "test_events_simulado";
@@ -65,44 +67,40 @@ const d1Entries = () => {
   ] as const;
 };
 
-// Envía `event` dos veces sin esperar ninguna respuesta y garantiza que las
-// dos confirmaciones se procesan a la vez: la primera llamada a D1 de cada
-// petición espera en una barrera hasta que la otra también haya llegado a
-// D1. Sin la barrera, la D1 local termina la primera petición antes de
-// empezar la segunda y la prueba no ejercería la concurrencia. El tope no
-// es una garantía: si en 2 s no se solapan, la prueba falla. Devuelve
-// cuántas peticiones esperaron juntas en la barrera.
+// Cada invocación del handler recibe su propia marca, incluso cuando un
+// mismo envío inicia varias operaciones D1 en paralelo.
 async function sendTwiceAtOnce(event: unknown) {
-  let arrived = 0;
-  let open!: () => void;
-  const bothArrived = new Promise<void>((resolve) => (open = resolve));
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const noOverlap = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(
-      "sin solapamiento: la segunda petición no llegó a D1 en 2 s",
-    )), 2_000);
-  });
-  noOverlap.catch(() => {});
-  const barrier = async () => {
-    if (++arrived > 2) return;
-    if (arrived === 2) open();
-    await Promise.race([bothArrived, noOverlap]);
-  };
-  const originals = d1Entries().map(([proto, name]) => {
-    const original = proto[name] as (...args: unknown[]) => unknown;
-    proto[name] = async function (this: unknown, ...args: unknown[]) {
-      await barrier();
-      return original.apply(this, args);
-    } as never;
-    return () => (proto[name] = original as never);
-  });
+  const request = new AsyncLocalStorage<symbol>();
+  const waiting = new Set<symbol>();
+  const gate = Promise.withResolvers<number>();
+  const timer = setTimeout(() => gate.reject(new Error(
+    "sin solapamiento: la segunda petición no llegó a D1 en 2 s",
+  )), 2_000);
+  const handle = worker.fetch;
+  const restoreMethods: (() => void)[] = [];
   try {
+    worker.fetch = (...args) => request.run(Symbol(), () => handle(...args));
+    for (const [proto, name] of d1Entries()) {
+      const original = proto[name] as (...args: unknown[]) => unknown;
+      proto[name] = async function (this: unknown, ...args: unknown[]) {
+        const id = request.getStore();
+        if (!id) throw new Error("llamada a D1 sin petición");
+        waiting.add(id);
+        // Antes de abrir, ninguna llamada ha podido salir de la barrera.
+        if (waiting.size === 2) gate.resolve(waiting.size);
+        await gate.promise;
+        return original.apply(this, args);
+      };
+      restoreMethods.push(() => (proto[name] = original));
+    }
+    // El tope puede vencer antes de que un envío llegue a D1.
+    gate.promise.catch(() => {});
     const responses = await Promise.all([send(event), send(event)]);
-    await Promise.race([bothArrived, noOverlap]);
-    return { responses, together: Math.min(arrived, 2) };
+    return { responses, together: await gate.promise };
   } finally {
     clearTimeout(timer);
-    originals.forEach((restore) => restore());
+    worker.fetch = handle;
+    restoreMethods.forEach((restore) => restore());
   }
 }
 
