@@ -28,18 +28,31 @@ npm run check   # tipos (genera worker-configuration.d.ts)
   `duplicate: false`, otro `true`), un evento, un Pago, un Reparto con la
   Comisión del Acuerdo y el Cobro pagado.
 - Con dos `fetch` seguidos la D1 local termina la primera petición antes de
-  empezar la segunda: no hay concurrencia real. La prueba mantiene abiertos
-  los cuerpos y los cierra juntos tras 50 ms, para que las dos peticiones se
-  intercalen en el Worker.
-- Si se quitan a la vez el `batch` y las restricciones `unique`, solo falla
-  esta prueba (se duplica el Pago). Cada defensa sola basta en local.
+  empezar la segunda: no hay concurrencia real. La prueba envuelve, solo
+  mientras envía, los métodos de D1 (`batch` y `run`/`first`/`all`/`raw` de
+  las sentencias preparadas), cuyos prototipos comparte con el Worker en el
+  mismo isolate. La primera llamada a D1 de cada petición espera en una
+  barrera hasta que llegue la otra; así las dos confirmaciones se procesan
+  a la vez sin depender de un temporizador ni de controles en el Worker. Si
+  en 2 s no llega la segunda, la prueba falla con «sin solapamiento», y
+  además afirma que las dos peticiones esperaron juntas.
+- Mutaciones (en una copia, 5 corridas cada una):
+  - Sin `batch` (sentencias sueltas con `run`, o `run` y luego `first`, o
+    `all`) y sin `unique` en `payments`: falla esta prueba 5/5 (dos Pagos) y
+    también la del fallo a mitad (#63), que exige el `batch`.
+  - Solo sin `batch`, con los `unique`: esta prueba pasa; falla solo la
+    de #63.
+  - Solo sin `unique`, con el `batch`: todo pasa. En local, cada defensa
+    sola evita el Pago duplicado.
+  - Las dos peticiones enviadas en serie: falla con «sin solapamiento».
 
 ## Fallo dentro del registro (#63)
 
 - Un trigger creado solo por la prueba aborta el insert del Reparto de ese
-  cobro. Respuesta 500, el Cobro sigue
-  pendiente, sin evento, Pago ni Reparto. Al retirar el trigger, el mismo
-  evento registra un solo Pago y Reparto completos (`duplicate: false`).
+  cobro. Respuesta 500, el Cobro sigue pendiente, sin evento, Pago ni
+  Reparto. Al retirar el trigger, el mismo evento registra un solo Pago y
+  Reparto completos (`duplicate: false`). La prueba retira el trigger en un
+  `finally`, aunque falle una aserción.
 
 ## Cómo resuelve D1 lo que en Postgres hace la RPC
 
