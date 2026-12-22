@@ -1,0 +1,15 @@
+// Prototipo aislado (#60): solo corre en local con las pruebas; no se
+// despliega. La base es D1 local (Miniflare), sin servicios externos.
+{
+  "name": "economia-d1-local",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "economia-d1-local",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
