@@ -1,7 +1,7 @@
 import { createFactory } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { write } from "../../shared/crud.ts";
-import type { Env, User } from "../../shared/roles.ts";
+import type { User, UserEnv } from "../../shared/roles.ts";
 import { history } from "../subscriptions/service.ts";
 import type { CreatePayment } from "./schemas.ts";
 
@@ -18,7 +18,7 @@ type Subscription = {
   version: string;
 };
 
-const factory = createFactory<Env & { Variables: { payment: Row } }>();
+const factory = createFactory<UserEnv & { Variables: { payment: Row } }>();
 
 const conflict = (message: string) => new HTTPException(409, { message });
 
@@ -217,8 +217,7 @@ const pay = factory.createMiddleware(async (c, next) => {
   ] as string;
   const body = c.req.valid("json" as never) as CreatePayment;
   const db = c.env.DB;
-  // Ruta solo de admin: siempre hay sesión.
-  const user = c.var.user as User;
+  const user = c.var.user;
   for (let attempt = 0; attempt < attempts; attempt++) {
     const payment = await register(db, id, key, body, user);
     if (!payment) continue;

@@ -23,6 +23,13 @@ export type Env = {
   Variables: { user?: User; apiKey?: ApiKey };
 };
 
+// Lo que ve una ruta solo de usuarios (sin `x-api-key`) tras
+// `requireRole`: siempre hay `user`.
+export type UserEnv = {
+  Bindings: Bindings;
+  Variables: { user: User };
+};
+
 export const factory = createFactory<Env>();
 
 async function hasRole(db: D1Database, userId: string, roles: Role[]) {

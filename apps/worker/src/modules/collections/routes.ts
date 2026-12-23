@@ -1,7 +1,7 @@
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { idParam } from "../../shared/crud.ts";
-import { requireRole } from "../../shared/roles.ts";
+import { type Env, requireRole } from "../../shared/roles.ts";
 import { listCollections, mapCollections } from "./schemas.ts";
 import { service } from "./service.ts";
 
@@ -10,7 +10,7 @@ const admin = requireRole("admin");
 const respond = factory.createHandlers((c) => c.json(c.var.result));
 
 // Cobranza de Mensualidades (`/api/installments`), solo admins.
-export const collections = new Hono()
+export const collections = new Hono<Env>()
   .get(
     "/",
     zValidator("query", listCollections),
@@ -29,7 +29,7 @@ export const collections = new Hono()
   .get("/options", admin, service.options, ...respond);
 
 // Aviso de cobro por WhatsApp (`/api/subscriptions/:id/reminder`).
-export const reminders = new Hono().get(
+export const reminders = new Hono<Env>().get(
   "/:id/reminder",
   zValidator("param", idParam),
   admin,

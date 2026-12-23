@@ -1,6 +1,6 @@
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
-import { requireRole } from "../../shared/roles.ts";
+import { type Env, requireRole } from "../../shared/roles.ts";
 import { idParam } from "../../shared/crud.ts";
 import {
   changeStatus,
@@ -15,7 +15,7 @@ const admin = requireRole("admin");
 const respondRow = (status: 200 | 201) =>
   factory.createHandlers((c) => c.json(c.var.row, status));
 
-export const subscriptions = new Hono()
+export const subscriptions = new Hono<Env>()
   .get(
     "/",
     zValidator("query", listSubscriptions),

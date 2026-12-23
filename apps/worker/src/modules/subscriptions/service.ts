@@ -2,13 +2,13 @@ import { createFactory } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { write } from "../../shared/crud.ts";
 import { bogotaDate } from "../../shared/dates.ts";
-import type { Env, User } from "../../shared/roles.ts";
+import type { User, UserEnv } from "../../shared/roles.ts";
 
 type Row = Record<string, unknown>;
 type Body = Record<string, unknown>;
 
 export const factory = createFactory<
-  Env & {
+  UserEnv & {
     Variables: { rows: Row[]; row: Row; history: Row[]; installments: Row[] };
   }
 >();
@@ -173,7 +173,7 @@ const update = factory.createMiddleware(async (c, next) => {
   const body = c.req.valid("json" as never) as Body;
   const db = c.env.DB;
   // Rutas solo de admin: siempre hay sesión (no clave de API).
-  const by = { user: c.var.user as User, at: new Date().toISOString() };
+  const by = { user: c.var.user, at: new Date().toISOString() };
   const partner = body.partner_id ?? null;
   const columns = Object.keys(body);
   const sets = columns.map((column, i) => `${column} = ?${i + 4}`);
@@ -213,7 +213,7 @@ const changeStatus = factory.createMiddleware(async (c, next) => {
   const { status } = c.req.valid("json" as never) as { status: string };
   const db = c.env.DB;
   // Rutas solo de admin: siempre hay sesión (no clave de API).
-  const by = { user: c.var.user as User, at: new Date().toISOString() };
+  const by = { user: c.var.user, at: new Date().toISOString() };
   const from = JSON.stringify(allowedFrom[status]);
   const allowed = (p: string) =>
     `status in (select value from json_each(${p}))`;
