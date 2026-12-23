@@ -233,14 +233,40 @@ const list = factory.createMiddleware(async (c, next) => {
   await next();
 });
 
-// Enlaces e intentos de un cobro para el modal del portal admin. Las
-// tablas de Wompi llegan con #78: hasta entonces, vacíos.
+// Enlaces e intentos de un cobro para el modal del portal admin, del más
+// antiguo al más reciente (los intentos, por la hora de Wompi). Un enlace
+// está vigente (current) si sigue activo y no ha vencido; retirado
+// (inactive) si con él se aprobó un pago o se retiró antes de vencer; si no,
+// vencido (expired). Los que Wompi no llegó a crear no tienen url y no se
+// muestran.
 const activity = factory.createMiddleware(async (c, next) => {
   const { id } = c.req.valid("param" as never) as { id: string };
-  const found = await c.env.DB
-    .prepare("select 1 from charges where id = ?1").bind(id).first();
-  if (!found) throw notFound();
-  c.set("result", { links: [], attempts: [] });
+  const db = c.env.DB;
+  const now = "strftime('%Y-%m-%dT%H:%M:%fZ')";
+  const [found, links, attempts] = await db.batch<Record<string, unknown>>([
+    db.prepare("select 1 from charges where id = ?1").bind(id),
+    db.prepare(`select l.id, l.url,
+        case
+          when l.status = 'active' and l.expires_at > ${now} then 'current'
+          when exists (select 1 from charge_attempts a
+            where a.charge_link_id = l.id and a.status = 'APPROVED')
+            then 'inactive'
+          when l.expires_at <= ${now} then 'expired'
+          else 'inactive'
+        end as state,
+        l.expires_at, l.created_at
+      from charge_links l
+      where l.charge_id = ?1 and l.status in ('active', 'inactive')
+      order by l.created_at, l.id`).bind(id),
+    db.prepare(`select id, wompi_transaction_id, charge_link_id as link_id,
+        status, amount_in_cents / 100 as amount, currency,
+        payment_method_type,
+        coalesce(wompi_created_at, created_at) as created_at
+      from charge_attempts where charge_id = ?1
+      order by coalesce(wompi_created_at, created_at), id`).bind(id),
+  ]);
+  if (found.results.length === 0) throw notFound();
+  c.set("result", { links: links.results, attempts: attempts.results });
   await next();
 });
 

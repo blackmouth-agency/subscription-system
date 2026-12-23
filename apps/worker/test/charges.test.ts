@@ -9,7 +9,12 @@ import { describe, expect, it } from "vitest";
 import { createApiKeySql, keyHash } from "../scripts/api-key-sql.ts";
 import { atOnce } from "./concurrency.ts";
 import { call, mailbox, newIp, signedInAdmin } from "./helpers.ts";
-import { useFakeWompi } from "./wompi.ts";
+import {
+  signedEvent,
+  type Transaction,
+  transaction,
+  useFakeWompi,
+} from "./wompi.ts";
 
 const wompi = useFakeWompi();
 
@@ -117,6 +122,15 @@ const linksOf = async (chargeId: string) =>
       from charge_links where charge_id = ?1 order by created_at, rowid`)
       .bind(chargeId).all<Record<string, string | null>>()
   ).results;
+
+// Wompi avisa el resultado de una transacción (webhook firmado).
+async function wompiEvent(tx: Transaction) {
+  const res = await call(mailbox(), "/api/wompi/events", {
+    ip: newIp(),
+    json: await signedEvent(tx),
+  });
+  expect(res.status).toBe(200);
+}
 
 // Vence el enlace vigente (el tiempo no pasa en la prueba).
 const expireLinks = (chargeId: string) =>
@@ -839,13 +853,88 @@ describe("listado del portal admin", () => {
 });
 
 describe("detalle en el portal admin", () => {
-  it("enlaces e intentos del cobro: vacíos hasta #78; 404 si no existe", async () => {
+  it("enlaces e intentos del cobro, del más antiguo al más reciente", async () => {
     const admin = await asAdmin();
-    const id = await seedCharge({ order: `adm-${crypto.randomUUID()}` });
+    const lazefore = await asLazefore();
+    const key = crypto.randomUUID();
+    const body = order({ amount: 25000 });
+    const first = await (await lazefore.post(body, key)).json<ChargeBody>();
+    const firstLink = first.link!.url.split("/").pop()!;
+    const at = (ms: number) => new Date(Date.now() + ms).toISOString();
 
-    const res = await admin.api(`/charges/${id}/activity`);
+    // Un rechazo en el primer enlace, que luego vence y se renueva; en el
+    // nuevo, un pago por otro importe deja el cobro en revisión.
+    const declined = transaction(firstLink, 25000, {
+      status: "DECLINED",
+      payment_method_type: "NEQUI",
+      created_at: at(-60_000),
+    });
+    await wompiEvent(declined);
+    await expireLinks(first.id);
+    const renewed = await (await lazefore.post(body, key)).json<ChargeBody>();
+    const approved = transaction(renewed.link!.url.split("/").pop()!, 20000, {
+      created_at: at(-10_000),
+    });
+    await wompiEvent(approved);
+
+    const res = await admin.api(`/charges/${first.id}/activity`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ links: [], attempts: [] });
+    expect(await res.json()).toEqual({
+      links: [
+        {
+          id: first.link!.id,
+          url: first.link!.url,
+          state: "expired",
+          expires_at: expect.any(String),
+          created_at: expect.any(String),
+        },
+        {
+          id: renewed.link!.id,
+          url: renewed.link!.url,
+          state: "current",
+          expires_at: renewed.link!.expires_at,
+          created_at: expect.any(String),
+        },
+      ],
+      attempts: [
+        {
+          id: expect.any(String),
+          wompi_transaction_id: declined.id,
+          link_id: first.link!.id,
+          status: "DECLINED",
+          amount: 25000,
+          currency: "COP",
+          payment_method_type: "NEQUI",
+          created_at: declined.created_at,
+        },
+        {
+          id: expect.any(String),
+          wompi_transaction_id: approved.id,
+          link_id: renewed.link!.id,
+          status: "APPROVED",
+          amount: 20000,
+          currency: "COP",
+          payment_method_type: "CARD",
+          created_at: approved.created_at,
+        },
+      ],
+    });
+  });
+
+  it("un enlace con el que se pagó queda retirado; sin enlaces fallidos; 404 si no existe", async () => {
+    const admin = await asAdmin();
+    const lazefore = await asLazefore();
+    const key = crypto.randomUUID();
+    const body = order();
+    wompi.fail = true;
+    await lazefore.post(body, key);
+    wompi.fail = false;
+    const charge = await (await lazefore.post(body, key)).json<ChargeBody>();
+    await wompiEvent(transaction(charge.link!.url.split("/").pop()!, 1500));
+
+    const res = await admin.api(`/charges/${charge.id}/activity`);
+    const { links } = await res.json<{ links: { state: string }[] }>();
+    expect(links.map((l) => l.state)).toEqual(["inactive"]);
 
     const missing = await admin.api(`/charges/${crypto.randomUUID()}/activity`);
     expect(missing.status).toBe(404);
