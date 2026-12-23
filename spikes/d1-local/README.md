@@ -132,3 +132,11 @@ npx -y @infisical/cli run --projectId <id> --env ensayo -- \
 
 Después, a mano: revocar el token del ensayo y borrar sus secretos de
 Infisical.
+
+## Resultado de la fase A (2026-12-22)
+
+Cuenta Cloudflare de Black Mouth, base `economia-d1-ensayo`, región ENAM:
+5 corridas sin fallos. Cada corrida: 5 pruebas, 81 filas leídas, 91
+escritas, `total_attempts` máximo 1. Estado al final: 25 Cobros, 20
+pagados, 20 Pagos, 20 Repartos, 20 eventos, 0 violaciones. Decisión
+derivada: `docs/adr/0001-d1-y-logica-del-dinero-en-el-worker.md`.
