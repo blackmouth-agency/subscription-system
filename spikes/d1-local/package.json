@@ -3,12 +3,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "vitest run",
-    "check": "wrangler types && tsc"
+    "test": "vitest run && node --test scripts/",
+    "check": "wrangler types && tsc && tsc -p scripts",
+    "ensayo": "node scripts/ensayo.ts",
+    "ensayo:retirada": "node scripts/ensayo-retirada.ts"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.13.2",
     "@hono/zod-validator": "0.9.1",
+    "@types/node": "24.19.5",
     "hono": "4.13.19",
     "typescript": "7.1.2",
     "vitest": "4.1.12",
