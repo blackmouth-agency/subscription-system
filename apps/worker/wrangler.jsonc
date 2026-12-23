@@ -1,0 +1,35 @@
+// Worker de Economía: sirve el portal (assets de apps/portal) y la API
+// (`/api/*`, Hono). Solo local: cada ambiente de Cloudflare sale de
+// scripts/write-deploy-config.ts (ver «Despliegue» en el README).
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "economia",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "../portal/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "economia",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "send_email": [{ "name": "EMAIL" }],
+  // Mensualidades del día: 05:00 UTC = 00:00 en Bogotá.
+  // Conciliación con Wompi: 06:00 UTC = 01:00 en Bogotá.
+  // Avisos de pago a Lazefore: cada minuto.
+  "triggers": { "crons": ["0 5 * * *", "0 6 * * *", "* * * * *"] },
+  "vars": {
+    "BETTER_AUTH_URL": "http://localhost:8787",
+    "MAIL_FROM": "no-responder@economia.test",
+    // Sandbox en local; cada ambiente pone la suya (deploy-config.ts).
+    "WOMPI_API_URL": "https://sandbox.wompi.co/v1"
+  }
+}

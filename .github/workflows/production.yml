@@ -1,0 +1,32 @@
+name: Despliegue a producción
+
+# A mano: publica en producción el último commit de main, con sus
+# migraciones de D1, tras repetir el CI. Para volver a un commit anterior,
+# rollback.yml.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Exigir que se corra desde main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Producción solo se despliega desde main"
+          exit 1
+
+  ci:
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+
+  production:
+    needs: ci
+    uses: ./.github/workflows/deploy-env.yml
+    with:
+      environment: production
+      ref: ${{ github.sha }}
+    secrets: inherit

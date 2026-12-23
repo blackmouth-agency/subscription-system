@@ -1,16 +1,18 @@
-import { expect, test } from "@playwright/test";
 import {
   addClient,
   addPartner,
   addProduct,
   addSubscription,
   createUser,
+  d1,
+  expect,
   findRow,
   pick,
   rowAction,
+  runCron,
   signInAt,
+  test,
 } from "./helpers";
-import pg from "pg";
 
 // Cliente y producto nuevos; devuelve sus nombres.
 async function seedNames(page: Parameters<typeof addClient>[0]) {
@@ -154,18 +156,15 @@ test("el admin ve las mensualidades de una suscripción", async ({ page }) => {
   await expect(page.getByText("Sin mensualidades")).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // Sin API de escritura: se siembra por la conexión directa.
-  const db = new pg.Client({ connectionString: process.env.DB_URL });
-  await db.connect();
-  await db.query("select public.generate_installments()");
-  await db.query(
-    `insert into public.installments (subscription_id, due_date, amount, status)
-     select s.id, current_date - 30, 50000, 'pending'
-     from public.subscriptions s join public.clients c on c.id = s.client_id
-     where c.name = $1`,
-    [client],
-  );
-  await db.end();
+  // La de hoy la crea el cron diario; una de hace 30 días (vencida) se
+  // siembra por SQL: no hay API de escritura.
+  await runCron("0 5 * * *");
+  await d1(`insert into installments (id, subscription_id, due_date, amount,
+      status)
+    select '${crypto.randomUUID()}', s.id,
+      date('now', '-5 hours', '-30 days'), 50000, 'pending'
+    from subscriptions s join clients c on c.id = s.client_id
+    where c.name = '${client}'`);
 
   await rowAction(page, row, "Mensualidades");
   const installments = page.getByRole("dialog");
@@ -175,6 +174,7 @@ test("el admin ve las mensualidades de una suscripción", async ({ page }) => {
     .toBeVisible();
 });
 
+// Pago manual desde «Mensualidades» (#78).
 test("el admin paga la primera mensualidad y activa la suscripción", async ({ page }) => {
   await signInAt(page, await createUser(true), "/admin/clients");
   const { client, product } = await seedNames(page);
@@ -182,17 +182,14 @@ test("el admin paga la primera mensualidad y activa la suscripción", async ({ p
   const row = await findRow(page, "suscripciones", client);
   await expect(row).toContainText("Pendiente");
 
-  // Sin API de escritura: la mensualidad se siembra por la conexión directa.
-  const db = new pg.Client({ connectionString: process.env.DB_URL });
-  await db.connect();
-  await db.query(
-    `insert into public.installments (subscription_id, due_date, amount, status)
-     select s.id, current_date - 30, 50000, 'to_activate'
-     from public.subscriptions s join public.clients c on c.id = s.client_id
-     where c.name = $1`,
-    [client],
-  );
-  await db.end();
+  // Una mensualidad vencida hace 30 días (el Cron Trigger solo crea las de
+  // hoy en adelante desde el día de cobro): se siembra por SQL.
+  await d1(`insert into installments (id, subscription_id, due_date, amount,
+      status)
+    select '${crypto.randomUUID()}', s.id, date('now', '-30 days'), 50000,
+      'to_activate'
+    from subscriptions s join clients c on c.id = s.client_id
+    where c.name = '${client}'`);
 
   await rowAction(page, row, "Mensualidades");
   const installments = page.getByRole("dialog");

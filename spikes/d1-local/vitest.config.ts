@@ -1,5 +1,4 @@
 import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
@@ -14,8 +13,6 @@ if (ensayo && !existsSync(ensayoConfig)) {
 }
 
 // El secreto de eventos es solo de prueba: firma los eventos simulados.
-// `zod` se resuelve aquí también para los módulos reutilizados de
-// supabase/functions, que en Deno lo toman del import map.
 export default defineConfig(async () => ({
   plugins: [
     cloudflareTest({
@@ -31,11 +28,6 @@ export default defineConfig(async () => ({
       },
     }),
   ],
-  resolve: {
-    alias: {
-      zod: fileURLToPath(new URL("./node_modules/zod", import.meta.url)),
-    },
-  },
   test: {
     setupFiles: ["./test/apply-migrations.ts", "./test/record-d1-meta.ts"],
     // scripts/*.test.ts corre en Node (node --test), no en workerd.

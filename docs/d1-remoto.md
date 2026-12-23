@@ -2,8 +2,8 @@
 
 Sigue a #60 y al PR #64 (`spikes/d1-local/`). Propone cómo repetir en
 Cloudflare los tres escenarios de #60 sin tocar producción y compara el
-costo mensual con Supabase. **Nada de esto está provisionado**: requiere
-aprobación del alcance y del presupuesto (sección 7).
+costo mensual con Supabase. Registro histórico: el ensayo se aprobó y se
+corrió (5/5 en verde), y Economía pasó a Workers + D1 (#72, ADR 0001).
 
 Precios en USD, sin impuestos. Cada cifra lleva su fuente (`[Fn]`) o su
 supuesto (`[Sn]`). `FALTA` marca lo que solo conoce el usuario.

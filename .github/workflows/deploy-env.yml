@@ -1,4 +1,4 @@
-name: Desplegar en un entorno
+name: Desplegar en un ambiente
 
 on:
   workflow_call:
@@ -13,7 +13,7 @@ on:
         type: string
         default: ""
       migrate:
-        description: Aplicar las migraciones antes de desplegar el código.
+        description: Aplicar las migraciones de D1 antes de desplegar el código.
         required: false
         type: boolean
         default: true
@@ -24,27 +24,43 @@ jobs:
     environment: ${{ inputs.environment }}
     permissions:
       contents: read
-    # Un despliegue a la vez por entorno: producción esperando aprobación no frena a desarrollo.
+    # Un despliegue a la vez por ambiente.
     concurrency:
       group: despliegue-${{ inputs.environment }}
       cancel-in-progress: false
-    # Aquí solo van valores que no son secretos. Cada secreto va únicamente al paso
-    # que lo usa, para que npm ci y los scripts de instalación no lo vean.
+    # Aquí solo van valores que no son secretos. Cada secreto va únicamente
+    # al paso que lo usa, para que npm ci y los scripts de instalación no lo
+    # vean. Lista completa en apps/worker/README.md («Despliegue»).
     env:
       DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
-      SUPABASE_PROJECT_ID: ${{ vars.SUPABASE_PROJECT_ID }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+      BETTER_AUTH_URL: ${{ vars.BETTER_AUTH_URL }}
+      MAIL_FROM: ${{ vars.MAIL_FROM }}
+      WOMPI_API_URL: ${{ vars.WOMPI_API_URL }}
+      LAZEFORE_EVENTS_URL: ${{ vars.LAZEFORE_EVENTS_URL }}
     steps:
-      - name: Revisar las variables del entorno
+      - name: Revisar las variables y secretos del ambiente
         env:
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          HAS_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET != '' }}
+          HAS_WOMPI_PRIVATE_KEY: ${{ secrets.WOMPI_PRIVATE_KEY != '' }}
+          HAS_WOMPI_EVENTS_SECRET: ${{ secrets.WOMPI_EVENTS_SECRET != '' }}
+          HAS_LAZEFORE_EVENTS_SECRET: ${{ secrets.LAZEFORE_EVENTS_SECRET != '' }}
         run: |
-          for name in SUPABASE_PROJECT_ID VITE_SUPABASE_PUBLISHABLE_KEY CLOUDFLARE_ACCOUNT_ID; do
+          missing=0
+          for name in CLOUDFLARE_ACCOUNT_ID D1_DATABASE_ID BETTER_AUTH_URL MAIL_FROM WOMPI_API_URL LAZEFORE_EVENTS_URL; do
             if [ -z "${!name}" ]; then
-              echo "::error::Falta la variable $name en el entorno $DEPLOY_ENVIRONMENT"
-              exit 1
+              echo "::error::Falta la variable $name en el ambiente $DEPLOY_ENVIRONMENT"
+              missing=1
             fi
           done
+          [ "$HAS_API_TOKEN" = true ] || { echo "::error::Falta el secreto CLOUDFLARE_API_TOKEN en $DEPLOY_ENVIRONMENT"; missing=1; }
+          [ "$HAS_AUTH_SECRET" = true ] || { echo "::error::Falta el secreto BETTER_AUTH_SECRET en $DEPLOY_ENVIRONMENT"; missing=1; }
+          [ "$HAS_WOMPI_PRIVATE_KEY" = true ] || { echo "::error::Falta el secreto WOMPI_PRIVATE_KEY en $DEPLOY_ENVIRONMENT"; missing=1; }
+          [ "$HAS_WOMPI_EVENTS_SECRET" = true ] || { echo "::error::Falta el secreto WOMPI_EVENTS_SECRET en $DEPLOY_ENVIRONMENT"; missing=1; }
+          [ "$HAS_LAZEFORE_EVENTS_SECRET" = true ] || { echo "::error::Falta el secreto LAZEFORE_EVENTS_SECRET en $DEPLOY_ENVIRONMENT"; missing=1; }
+          exit $missing
 
       - uses: actions/checkout@v5
         with:
@@ -55,31 +71,32 @@ jobs:
           cache: npm
       - run: npm ci
 
-      - name: Aplicar migraciones
+      - name: Configuración del ambiente
+        working-directory: apps/worker
+        run: npm run deploy:config -- "$DEPLOY_ENVIRONMENT"
+
+      - name: Aplicar las migraciones de D1
         if: ${{ inputs.migrate }}
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-        run: npx supabase db push --remote="$SUPABASE_PROJECT_ID" --password "$SUPABASE_DB_PASSWORD" --yes
-
-      - name: Desplegar las funciones
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          npx supabase functions deploy verify-access --remote="$SUPABASE_PROJECT_ID" --yes
-          npx supabase functions deploy delete-account --remote="$SUPABASE_PROJECT_ID" --yes
-          npx supabase functions deploy api --remote="$SUPABASE_PROJECT_ID" --yes
-
-      - name: Construir la app
-        working-directory: apps/portal
-        env:
-          VITE_SUPABASE_URL: https://${{ vars.SUPABASE_PROJECT_ID }}.supabase.co
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
-        run: npm run build
-
-      - name: Publicar la app
-        working-directory: apps/portal
+        working-directory: apps/worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler deploy --env "$DEPLOY_ENVIRONMENT"
+        run: npx wrangler d1 migrations apply DB --remote --config wrangler.deploy.json
+
+      - name: Construir el portal
+        run: npm run build -w portal
+
+      # Los secretos viajan en un archivo temporal fuera del repo, con la
+      # misma versión del Worker (no queda una versión sin ellos).
+      - name: Desplegar el Worker
+        working-directory: apps/worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+          WOMPI_PRIVATE_KEY: ${{ secrets.WOMPI_PRIVATE_KEY }}
+          WOMPI_EVENTS_SECRET: ${{ secrets.WOMPI_EVENTS_SECRET }}
+          LAZEFORE_EVENTS_SECRET: ${{ secrets.LAZEFORE_EVENTS_SECRET }}
+        run: |
+          secrets="$RUNNER_TEMP/secrets.json"
+          trap 'rm -f "$secrets"' EXIT
+          node -e 'const { BETTER_AUTH_SECRET, WOMPI_PRIVATE_KEY, WOMPI_EVENTS_SECRET, LAZEFORE_EVENTS_SECRET } = process.env; process.stdout.write(JSON.stringify({ BETTER_AUTH_SECRET, WOMPI_PRIVATE_KEY, WOMPI_EVENTS_SECRET, LAZEFORE_EVENTS_SECRET }))' > "$secrets"
+          npx wrangler deploy --config wrangler.deploy.json --secrets-file "$secrets"

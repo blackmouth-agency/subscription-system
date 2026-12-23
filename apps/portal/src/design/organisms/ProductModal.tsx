@@ -2,6 +2,7 @@ import { Package } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import type { Product } from "../../resources";
 import { maxLength, positiveInt, requiredName } from "../../forms";
 import FormField from "../molecules/FormField";
 import FormFooter from "../molecules/FormFooter";
@@ -14,10 +15,12 @@ export type NewProduct = {
 };
 
 function ProductForm({
+  product,
   onSubmit,
   error,
   onClose,
 }: {
+  product?: Product;
   onSubmit: (product: NewProduct) => Promise<boolean>;
   error: string;
   onClose: () => void;
@@ -26,7 +29,7 @@ function ProductForm({
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<NewProduct>();
+  } = useForm<NewProduct>({ defaultValues: product });
   return (
     <form
       noValidate
@@ -60,7 +63,7 @@ function ProductForm({
         )}
       </FormField>
       <FormFooter
-        submitLabel="Crear producto"
+        submitLabel={product ? "Guardar producto" : "Crear producto"}
         busy={isSubmitting}
         error={error}
         onCancel={onClose}
@@ -69,7 +72,8 @@ function ProductForm({
   );
 }
 
-// «Nuevo producto». `onSubmit` devuelve true si guardó y el modal se cierra.
+// Crea (sin `product`) o edita (con el producto). `onSubmit` devuelve true
+// si guardó y el modal se cierra.
 export default function ProductModal({
   open,
   ...props
@@ -77,7 +81,7 @@ export default function ProductModal({
   return (
     <Modal
       open={open}
-      title="Nuevo producto"
+      title={props.product ? "Editar producto" : "Nuevo producto"}
       icon={Package}
       className="gap-6"
       onClose={props.onClose}

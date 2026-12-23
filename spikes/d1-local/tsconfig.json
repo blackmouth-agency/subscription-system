@@ -9,12 +9,7 @@
     "skipLibCheck": true,
     "types": [
       "@cloudflare/vitest-plugin/types"
-    ],
-    "paths": {
-      "zod": [
-        "./node_modules/zod"
-      ]
-    }
+    ]
   },
   "include": [
     "src",

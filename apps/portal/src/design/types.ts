@@ -95,3 +95,12 @@ export type ChargeAttempt = {
   method: string | null;
   createdAt: string;
 };
+
+// Un aviso de pago a Lazefore que falló y ya no se reintenta.
+export type FailedNotification = {
+  id: string;
+  orderId: string;
+  amount: number;
+  error: string | null;
+  failedAt: string;
+};

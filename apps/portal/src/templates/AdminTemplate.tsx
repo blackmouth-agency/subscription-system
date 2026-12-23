@@ -23,12 +23,12 @@ const links = [
 
 export default function AdminTemplate({
   email,
-  onProfile,
+  onAccount,
   onSignOut,
   children,
 }: {
   email: string;
-  onProfile: () => void;
+  onAccount: () => void;
   onSignOut: () => void;
   children?: ReactNode;
 }) {
@@ -70,7 +70,7 @@ export default function AdminTemplate({
             ))}
           </nav>
           <div className="usuario">
-            <button type="button" aria-label="Mi perfil" onClick={onProfile}>
+            <button type="button" aria-label="Mi cuenta" onClick={onAccount}>
               <Avatar name={email} variant="beam" size={32} />
               <span title={email}>{email}</span>
             </button>

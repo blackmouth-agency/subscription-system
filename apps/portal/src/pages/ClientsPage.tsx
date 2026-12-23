@@ -9,9 +9,9 @@ import CollectionsTemplate from "../design/templates/CollectionsTemplate";
 import { useAdminResource } from "../hooks/useAdminResource";
 import type { Client } from "../resources";
 
-export default function ClientsPage({ accessToken }: { accessToken: string }) {
+export default function ClientsPage() {
   const { rows, status, editing, setEditing, save, error, setError, retry } =
-    useAdminResource<Client, ClientData>("/clients", accessToken, {
+    useAdminResource<Client, ClientData>("/clients", {
       saveError: "No pudimos guardar el cliente.",
     });
   const [creating, setCreating] = useState(false);

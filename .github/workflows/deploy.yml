@@ -1,4 +1,4 @@
-name: Despliegue
+name: Despliegue a desarrollo
 
 on:
   push:
@@ -17,11 +17,4 @@ jobs:
     uses: ./.github/workflows/deploy-env.yml
     with:
       environment: development
-    secrets: inherit
-
-  production:
-    needs: development
-    uses: ./.github/workflows/deploy-env.yml
-    with:
-      environment: production
     secrets: inherit

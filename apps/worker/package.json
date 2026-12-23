@@ -1,0 +1,30 @@
+{
+  "name": "worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "lint": "oxlint --deny-warnings",
+    "test": "vitest run && node --test 'scripts/*.test.ts'",
+    "check": "wrangler types && tsc && tsc -p scripts",
+    "db:migrate": "wrangler d1 migrations apply DB",
+    "admin:create": "node scripts/create-admin.ts",
+    "api-key:create": "node scripts/create-api-key.ts",
+    "serve:e2e": "wrangler d1 migrations apply DB --local --persist-to ../../e2e/.wrangler && wrangler dev --port 8788 --persist-to ../../e2e/.wrangler --var BETTER_AUTH_URL:http://localhost:8788 --var BETTER_AUTH_SECRET:secreto-solo-para-e2e-de-32-caracteres --var WOMPI_API_URL:http://localhost:8790/v1 --var WOMPI_PRIVATE_KEY:prv_test_e2e --var WOMPI_EVENTS_SECRET:test_events_e2e --var LAZEFORE_EVENTS_URL:http://localhost:8791/api/payments/events --var LAZEFORE_EVENTS_SECRET:secreto_de_lazefore_e2e",
+    "deploy:config": "node scripts/write-deploy-config.ts"
+  },
+  "dependencies": {
+    "@hono/zod-validator": "0.9.1",
+    "better-auth": "1.7.31",
+    "hono": "4.13.28",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.13.2",
+    "@types/node": "24.19.5",
+    "oxlint": "1.94.0",
+    "typescript": "7.1.2",
+    "vitest": "4.1.12",
+    "wrangler": "4.176.2"
+  }
+}

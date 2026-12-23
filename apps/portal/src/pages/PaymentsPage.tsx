@@ -1,6 +1,6 @@
 import { Plus, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { createApi } from "../api";
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../api";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
 import {
@@ -137,8 +137,7 @@ const reconciliationNotice = ({ recovered }: Reconciliation) =>
       : `Conciliamos con Wompi: recuperamos ${recovered} transacciones ` +
         "que no habían llegado.";
 
-export default function PaymentsPage({ accessToken }: { accessToken: string }) {
-  const api = useMemo(() => createApi(accessToken), [accessToken]);
+export default function PaymentsPage() {
   const [data, setData] = useState<Loaded>({ state: "loading" });
   const [version, setVersion] = useState(0);
   const [view, setView] = useState<View>("list");
@@ -169,7 +168,7 @@ export default function PaymentsPage({ accessToken }: { accessToken: string }) {
       .get<typeof options>("/installments/options")
       .then(({ data }) => setOptions(data))
       .catch(() => {}); // sin opciones el filtro queda vacío; la lista sigue
-  }, [api, version]);
+  }, [version]);
 
   // La búsqueda espera a que se deje de escribir antes de pedir.
   useEffect(() => {
@@ -233,7 +232,7 @@ export default function PaymentsPage({ accessToken }: { accessToken: string }) {
         }
       });
     return () => controller.abort();
-  }, [api, view, filters, search, page, pageSize, version]);
+  }, [view, filters, search, page, pageSize, version]);
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
   const retry = () => {

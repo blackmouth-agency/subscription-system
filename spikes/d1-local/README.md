@@ -17,8 +17,8 @@ leídas y escritas, región, intentos); se ve con `--reporter=json`.
 ## Qué cubre (#61)
 
 - `POST /api/wompi/events` (Hono, misma entrada y respuesta que la función
-  `api`), con el esquema zod y la verificación de firma reutilizados de
-  `supabase/functions`.
+  `api` de Supabase), con el esquema zod y la verificación de firma
+  copiados de ella (`supabase/` se retiró en #81).
 - Cobro único con Socio: el evento firmado APPROVED confirma el Pago
   (Receptor: agencia) y congela el Reparto según el porcentaje del Acuerdo.
 - Repetir el evento tras perder la respuesta: 200 `duplicate: true`, mismo
