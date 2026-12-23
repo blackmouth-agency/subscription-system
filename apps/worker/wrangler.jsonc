@@ -1,0 +1,29 @@
+// Worker de Economía: sirve el portal (assets de apps/portal) y la API
+// (`/api/*`, Hono). Los ids de D1 y las variables de cada ambiente llegan
+// con el despliegue (#75); aquí solo corre en local.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "economia",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "../portal/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "economia",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "send_email": [{ "name": "EMAIL" }],
+  "vars": {
+    "BETTER_AUTH_URL": "http://localhost:8787",
+    "MAIL_FROM": "no-responder@economia.test"
+  }
+}

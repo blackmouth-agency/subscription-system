@@ -1,0 +1,25 @@
+{
+  "name": "worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "vitest run",
+    "check": "wrangler types && tsc && tsc -p scripts",
+    "db:migrate": "wrangler d1 migrations apply DB",
+    "admin:create": "node scripts/create-admin.ts"
+  },
+  "dependencies": {
+    "@hono/zod-validator": "0.9.1",
+    "better-auth": "1.7.31",
+    "hono": "4.13.28",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.13.2",
+    "@types/node": "24.19.5",
+    "typescript": "7.1.2",
+    "vitest": "4.1.12",
+    "wrangler": "4.176.2"
+  }
+}
