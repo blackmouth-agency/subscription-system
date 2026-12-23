@@ -36,10 +36,23 @@ async function hasRole(db: D1Database, userId: string, roles: Role[]) {
   return results.some(({ results }) => results.length > 0);
 }
 
+const safeMethods = ["GET", "HEAD", "OPTIONS"];
+
+// Contra CSRF, una mutación con cookie solo desde el origen del portal o
+// de TRUSTED_ORIGINS (sin `Origin`, tampoco). No depende de `SameSite`.
+function trustedOrigin(env: Bindings, origin: string | undefined) {
+  const trusted = [
+    new URL(env.BETTER_AUTH_URL).origin,
+    ...(env.TRUSTED_ORIGINS?.split(",") ?? []),
+  ];
+  return origin !== undefined && trusted.includes(origin);
+}
+
 // Sin RLS en D1: toda ruta del negocio monta este middleware. Con
 // `x-api-key`, la clave (401 si no vale, 429 si pasa del límite) con un rol
 // de `roles`; deja `c.var.apiKey`. Si no, sesión del portal (cookie de
-// Better Auth) con alguno de `roles`; deja `c.var.user`. 403 sin el rol.
+// Better Auth) con alguno de `roles`; deja `c.var.user`. 403 sin el rol o
+// si una mutación llega de otro origen.
 export const requireRole = (...roles: Role[]) =>
   factory.createMiddleware(async (c, next) => {
     const key = c.req.header("x-api-key");
@@ -54,6 +67,12 @@ export const requireRole = (...roles: Role[]) =>
     const auth = createAuth(c.env, c.executionCtx);
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!session) throw new HTTPException(401, { message: "Inicia sesión." });
+    if (
+      !safeMethods.includes(c.req.method) &&
+      !trustedOrigin(c.env, c.req.header("origin"))
+    ) {
+      throw new HTTPException(403, { message: "Origen no permitido." });
+    }
     if (!(await hasRole(c.env.DB, session.user.id, roles))) {
       throw new HTTPException(403, { message: "No tienes acceso." });
     }

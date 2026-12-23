@@ -36,8 +36,9 @@ const rand = () => Math.floor(Math.random() * 256);
 
 export const newEmail = () => `u-${crypto.randomUUID()}@economia.test`;
 
-// Una petición al Worker como la haría el portal (mismo origen). Espera
-// también lo que el Worker deja en `waitUntil` (los correos).
+// Una petición al Worker como la haría el portal (mismo origen, salvo otro
+// `origin`; null = sin cabecera). Espera también lo que el Worker deja en
+// `waitUntil` (los correos).
 export async function call(
   mail: Mailbox,
   path: string,
@@ -45,11 +46,13 @@ export async function call(
     ip?: string;
     json?: unknown;
     cookie?: string;
+    origin?: string | null;
     vars?: Record<string, string>;
   } = {},
 ) {
   const headers = new Headers(init.headers);
-  headers.set("origin", "http://localhost");
+  const origin = init.origin === undefined ? "http://localhost" : init.origin;
+  if (origin !== null) headers.set("origin", origin);
   headers.set("cf-connecting-ip", init.ip ?? "10.0.0.1");
   if (init.cookie) headers.set("cookie", init.cookie);
   let body = init.body;

@@ -3,6 +3,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { createAdminSql } from "../scripts/admin-sql.ts";
+import { createApiKeySql } from "../scripts/api-key-sql.ts";
 import {
   call,
   mailbox,
@@ -213,3 +214,68 @@ describe("orígenes", () => {
       expect((await ask(vite, vars)).status).toBe(200);
     });
 });
+
+// Contra CSRF: una mutación con la cookie de sesión solo desde el origen
+// del portal (o TRUSTED_ORIGINS). No aplica a lecturas, a `x-api-key` ni al
+// webhook de Wompi (lo autoriza su firma).
+describe("origen de las mutaciones con cookie", () => {
+  const evil = "https://malo.example";
+
+  it("otro origen o sin origen: 403 y nada creado", async () => {
+    const mail = mailbox();
+    const ip = newIp();
+    const { cookie } = await signedInAdmin(mail, ip);
+    const name = `Cliente ${crypto.randomUUID()}`;
+    for (const origin of [evil, null]) {
+      const res = await call(mail, "/api/clients", {
+        ip, cookie, origin, json: { name },
+      });
+      expect(res.status, String(origin)).toBe(403);
+      expect(await res.json()).toEqual({ message: "Origen no permitido." });
+    }
+    const found = await env.DB.prepare(
+      "select count(*) as n from clients where name = ?1",
+    ).bind(name).first<number>("n");
+    expect(found).toBe(0);
+    // Desde el portal sí.
+    const ok = await call(mail, "/api/clients", { ip, cookie, json: { name } });
+    expect(ok.status).toBe(201);
+  });
+
+  it("lecturas desde otro origen y TRUSTED_ORIGINS pasan", async () => {
+    const mail = mailbox();
+    const ip = newIp();
+    const { cookie } = await signedInAdmin(mail, ip);
+    const read = await call(mail, "/api/clients", { ip, cookie, origin: evil });
+    expect(read.status).toBe(200);
+    const vite = "http://localhost:5173";
+    const res = await call(mail, "/api/clients", {
+      ip, cookie, origin: vite, json: { name: "Vite" },
+      vars: { TRUSTED_ORIGINS: vite },
+    });
+    expect(res.status).toBe(201);
+  });
+
+  it("no aplica a la clave de API", async () => {
+    const { key, sql } = await createApiKeySql({ name: "Lazefore pruebas" });
+    await env.DB.exec(sql);
+    const res = await call(mailbox(), "/api/charges", {
+      ip: newIp(),
+      origin: evil,
+      headers: { "x-api-key": key, "idempotency-key": crypto.randomUUID() },
+      json: {
+        source: "lazefore",
+        external_order_id: `pedido-${crypto.randomUUID()}`,
+        concept: "Sello",
+        amount: 1500,
+        client: {
+          name: "Ana",
+          email: `c-${crypto.randomUUID()}@test.local`,
+          type: "natural",
+        },
+      },
+    });
+    expect(res.status).not.toBe(403);
+  });
+});
+
