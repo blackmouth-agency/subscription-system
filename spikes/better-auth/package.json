@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
-    "check": "wrangler types && tsc"
+    "check": "wrangler types && tsc",
+    "bench": "node bench/cpu-local.mjs"
   },
   "devDependencies": {
     "@better-auth/api-key": "1.7.31",
