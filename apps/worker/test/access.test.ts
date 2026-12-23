@@ -192,3 +192,24 @@ describe("recuperación de contraseña", () => {
     expect(target.searchParams.get("error")).toBe("INVALID_TOKEN");
   });
 });
+
+describe("orígenes", () => {
+  const ask = (redirectTo: string, vars?: Record<string, string>) =>
+    call(mailbox(), "/api/auth/request-password-reset", {
+      ip: newIp(),
+      json: { email: newEmail(), redirectTo },
+      vars,
+    });
+
+  it("no manda enlaces que lleven a otro sitio", async () => {
+    expect((await ask("https://malo.example/x")).status).toBe(403);
+  });
+
+  it("acepta los orígenes de TRUSTED_ORIGINS (Vite en desarrollo)",
+    async () => {
+      const vite = "http://localhost:5173/nueva-contrasena";
+      expect((await ask(vite)).status).toBe(403);
+      const vars = { TRUSTED_ORIGINS: "http://localhost:5173" };
+      expect((await ask(vite, vars)).status).toBe(200);
+    });
+});

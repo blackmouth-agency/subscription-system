@@ -1,0 +1,82 @@
+# Worker de Economía
+
+Un solo Worker (Hono + D1 + Better Auth) que sirve el portal
+(`apps/portal/dist`) y la API (`/api/*`) en el mismo origen. Reemplaza a
+`supabase/` (se retira en #81). Decisiones: `docs/adr/0001-*`.
+
+```sh
+npm run test  -w worker   # vitest en workerd con D1 local
+npm run check -w worker   # tipos (genera worker-configuration.d.ts)
+npm run dev   -w worker   # API + portal compilado en :8787
+npm run dev   -w portal   # Vite en :5173; /api va al :8787
+npx playwright test       # desde e2e/ (compila el portal y levanta el Worker)
+```
+
+Para `npm run dev` local hace falta `apps/worker/.dev.vars` (no se versiona)
+con `BETTER_AUTH_SECRET=<32+ caracteres>` y
+`TRUSTED_ORIGINS=http://localhost:5173` (Vite), y las migraciones aplicadas:
+`npm run db:migrate -w worker -- --local`.
+
+## Convenciones
+
+**Estructura.**
+
+```
+src/index.ts            app Hono (basePath /api), rutas de auth y onError
+src/auth.ts             Better Auth por petición (bindings en env)
+src/env.ts              Bindings
+src/shared/             roles (requireRole), utilidades comunes
+src/modules/<dominio>/  routes.ts, schemas.ts (zod), service.ts
+migrations/NNNN_*.sql   D1, en orden; nunca se edita una ya aplicada
+scripts/                Node (alta de admin)
+test/                   vitest + @cloudflare/vitest-plugin
+```
+
+**Rutas.** Cada ruta compone, en este orden:
+`zValidator` (de `schemas.ts`) → `requireRole(...)` → middleware de
+`service.ts` que ejecuta y deja el resultado en `c.var` → `respond`
+(arma la respuesta desde `c.var`). Ejemplo: `src/modules/me/routes.ts`.
+Errores con `HTTPException` y mensaje en español; `onError` los formatea
+como `{ message }`. Código, tablas y columnas en inglés.
+
+**Autorización.** D1 no tiene RLS: toda ruta del negocio monta
+`requireRole` (401 sin sesión, 403 sin el rol). Un rol vive en su tabla
+(`admins`) y solo se asigna por SQL; un rol nuevo es una migración más una
+entrada en `roleTables` (`src/shared/roles.ts`).
+
+**Auth.** Better Auth atiende solo las rutas listadas en `authRoutes`
+(`src/index.ts`); el resto, registro incluido, da 404. Sin registro
+público. Rate limit en D1 (`storage: "database"`), por IP
+(`cf-connecting-ip`). Los correos van por el binding `EMAIL` (Cloudflare
+Email Service) en `waitUntil`. Si cambian plugins u opciones de Better
+Auth, su esquema se regenera con `getMigrations` en una migración nueva.
+
+**Alta de admin.** `npm run admin:create -w worker -- <correo> <nombre>`
+(local) o con `--remote` (y `--env`) contra Cloudflare. Crea el usuario con
+el correo confirmado y el rol, sin contraseña: el admin la elige con
+«¿Olvidaste tu contraseña?». SQL en `scripts/admin-sql.ts`.
+
+**Migraciones.** `migrations/` del Worker es el esquema de D1. Local:
+`npm run db:migrate -w worker -- --local`; las pruebas las aplican solas
+(`test/apply-migrations.ts`). Remoto: `--remote` (#75).
+
+**Dinero.** Ver ADR 0001: un `batch` por operación, condiciones de estado
+en las sentencias y `unique` para la idempotencia (`Idempotency-Key`).
+Cada flujo de dinero lleva pruebas de reintento, concurrencia y fallo a
+mitad (patrones en `spikes/d1-local`).
+
+## Pruebas
+
+- **HTTP (vitest).** Hablan con el Worker por `worker.fetch`
+  (`test/helpers.ts`: `call`, `mailbox`, `signedInAdmin`). El correo es un
+  doble del binding `EMAIL` que guarda en memoria. SQL directo solo para lo
+  que en la realidad también es SQL (alta de admin, roles) o para sembrar
+  estado imposible por HTTP. Cada prueba crea sus datos y usa una IP propia
+  (`newIp`) por el rate limit.
+- **Playwright (`e2e/`).** `npm run serve:e2e -w worker` levanta el Worker
+  en :8788 con D1 propia en `e2e/.wrangler`. Importar `test` de
+  `e2e/tests/helpers.ts` (pone una IP por prueba). `createUser(isAdmin)`
+  da de alta por el script y elige la contraseña por el enlace;
+  `lastLinkTo(correo)` lee el correo capturado por `wrangler dev` (su
+  explorador local). Las specs de Supabase sin portar están en
+  `testIgnore` de `e2e/playwright.config.ts`: cada ticket activa las suyas.

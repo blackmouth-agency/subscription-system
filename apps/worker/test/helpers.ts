@@ -41,7 +41,12 @@ export const newEmail = () => `u-${crypto.randomUUID()}@economia.test`;
 export async function call(
   mail: Mailbox,
   path: string,
-  init: RequestInit & { ip?: string; json?: unknown; cookie?: string } = {},
+  init: RequestInit & {
+    ip?: string;
+    json?: unknown;
+    cookie?: string;
+    vars?: Record<string, string>;
+  } = {},
 ) {
   const headers = new Headers(init.headers);
   headers.set("origin", "http://localhost");
@@ -61,7 +66,7 @@ export async function call(
   const ctx = createExecutionContext();
   const response = await worker.fetch(
     request,
-    { ...env, EMAIL: mail.binding },
+    { ...env, ...init.vars, EMAIL: mail.binding },
     ctx,
   );
   await waitOnExecutionContext(ctx);
