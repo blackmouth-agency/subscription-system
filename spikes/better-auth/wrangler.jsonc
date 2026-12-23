@@ -1,0 +1,19 @@
+// Prototipo aislado (#69): Better Auth en un Worker con D1. Solo corre en
+// local con las pruebas; no se despliega desde aquí. El `database_id` y el
+// remitente se cambian en el ensayo (ver README, «Medición desplegada»).
+{
+  "name": "economia-better-auth",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "economia-better-auth",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "send_email": [{ "name": "EMAIL" }]
+}

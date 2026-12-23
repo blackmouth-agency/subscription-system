@@ -1,0 +1,36 @@
+import { betterAuth } from "better-auth";
+import type { Bindings } from "./env.ts";
+
+// Better Auth por petición: los bindings de D1 y correo llegan en `env`.
+// Los correos no se esperan (lo piden los docs de Better Auth para no
+// filtrar por tiempo si el correo existe): van a `waitUntil`.
+export function createAuth(env: Bindings, ctx: ExecutionContext) {
+  const send = (to: string, subject: string, text: string) =>
+    ctx.waitUntil(
+      env.EMAIL.send({ to, from: env.MAIL_FROM, subject, text })
+        .catch((err) => console.error("Correo no enviado", err)),
+    );
+
+  return betterAuth({
+    database: env.DB,
+    secret: env.BETTER_AUTH_SECRET,
+    baseURL: env.BETTER_AUTH_URL,
+    basePath: "/api/auth",
+    emailAndPassword: {
+      enabled: true,
+      requireEmailVerification: true,
+      minPasswordLength: 8,
+    },
+    emailVerification: {
+      sendOnSignUp: true,
+      async sendVerificationEmail({ user, url }) {
+        send(
+          user.email,
+          "Confirma tu correo",
+          `Abre este enlace para confirmar tu correo:\n${url}`,
+        );
+      },
+    },
+    advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
+  });
+}
