@@ -1,8 +1,9 @@
 # Worker de Economía
 
 Un solo Worker (Hono + D1 + Better Auth) que sirve el portal
-(`apps/portal/dist`) y la API (`/api/*`) en el mismo origen. Reemplaza a
-`supabase/` (se retira en #81). Decisiones: `docs/adr/0001-*`.
+(`apps/portal/dist`) y la API (`/api/*`) en el mismo origen. Reemplazó a
+Supabase (retirado en #81). Decisiones: `docs/adr/0001-*`. Pasos del corte:
+`docs/corte.md`.
 
 ```sh
 npm run test  -w worker   # vitest en workerd con D1 local
@@ -160,7 +161,7 @@ en SQL (`src/shared/search.ts`).
 
 ## Despliegue
 
-GitHub Actions (`.github/workflows/`), sin Docker ni Supabase:
+GitHub Actions (`.github/workflows/`), sin Docker:
 
 | Workflow | Cuándo | Qué |
 |---|---|---|
@@ -197,8 +198,7 @@ repo:
 
 Los secretos se suben con cada versión (`--secrets-file`, archivo temporal
 del runner); `wrangler.deploy.json` los declara en `secrets.required`. Se recomienda que `production` pida aprobación
-(revisores del ambiente en GitHub). Las variables de Supabase de esos
-ambientes sobran tras el corte (#81).
+(revisores del ambiente en GitHub).
 
 ## Pruebas
 

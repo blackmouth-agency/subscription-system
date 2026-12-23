@@ -1,6 +1,8 @@
 # Historias de usuario del MVP
 
 Historias pequeñas para implementar en orden a partir de `specs.md`. El login, el registro y el perfil ya están hechos. Las historias 1 a 14 están implementadas; las que faltan están en `pending-stories.md`.
+
+Registro histórico: estas historias se implementaron en Supabase (RLS, RPC `plpgsql`, `pg_cron`, pgTAP y Deno). El puerto a Cloudflare (#72) conservó su comportamiento en el Worker con D1 (`apps/worker/README.md`, ADR 0001) y retiró el registro público, el perfil y la eliminación de cuenta: hoy solo hay admins, dados de alta por SQL. Las pruebas equivalentes son vitest y Playwright.
 Las marcadas con ⚠ dependen de una pregunta abierta de `qa.md`.
 
 Supuestos: los montos son enteros en COP y "vencida" no se guarda, se calcula como fecha de la mensualidad + días de gracia < hoy.
@@ -147,7 +149,7 @@ Las historias 15 a 23 (pagos con Wompi, portal del cliente y avisos por correo) 
 ## Pospuesto
 
 - Migrar un cliente actual: las mensualidades ya comisionadas y la deuda inicial como mensualidades concretas. Queda fuera del MVP.
-- Editar y retirar productos del catálogo (MVP-CAT-01, CAT-02). Mientras tanto, un precio se corrige en la base de datos.
+- Retirar productos del catálogo (MVP-CAT-02). Editar nombre, descripción y precio llegó con el puerto (#74).
 - Búsqueda de clientes, cuenta receptora de la agencia, descuentos ⚠, anticipos, reactivación automática ⚠, costo de pasarela y avisos por correo.
-- Pruebas de concurrencia (dos conexiones a la vez): `register_payment` queda sin probar; las pruebas de la RPC de la historia 15 fijan el patrón (Deno con varias conexiones `postgres`) y luego se aplica a `register_payment` y a las demás RPC de dinero.
+- ~~Pruebas de concurrencia de `register_payment`~~: cubiertas en el Worker (#78, `atOnce` en `apps/worker/test/concurrency.ts`).
 - Cobertura de `VOIDED`, tarjeta vencida y reintentos reales de Wompi: no se probaron en el spike.

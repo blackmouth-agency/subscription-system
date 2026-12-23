@@ -1,7 +1,7 @@
 // Alta de un admin por SQL en la D1 del Worker:
 //   npm run admin:create -w worker -- <correo> <nombre> [opciones de wrangler]
-// Sin opciones va a la D1 local; `--remote` (y `--env <ambiente>`) a la de
-// Cloudflare. El admin elige su contraseña con «¿Olvidaste tu contraseña?».
+// Sin opciones va a la D1 local; `--remote --config wrangler.deploy.json`
+// a la de un ambiente. El admin elige su contraseña con «¿Olvidaste tu contraseña?».
 import { execFileSync } from "node:child_process";
 import { createAdminSql } from "./admin-sql.ts";
 

@@ -29,4 +29,4 @@ duplican un Pago ni dejan un Reparto parcial.
 - Sin RLS: la autorización pasa a middlewares de Hono, y los permisos se
   prueban por ruta.
 - La regla de `AGENTS.md` «Dinero: la lógica va en una RPC plpgsql» se
-  reemplaza cuando Economía se porte a Workers.
+  reemplazó por esta ADR en el corte a Workers (#81).

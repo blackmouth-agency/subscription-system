@@ -1,9 +1,9 @@
 # Wompi: resultado del spike (historia 13)
 
 Sandbox, 2026-12-02. Base `https://sandbox.wompi.co/v1`. Código del spike:
-`spikes/wompi/recurring.sh` y la firma en
-`supabase/functions/_shared/wompi-signature.ts` (la función temporal
-`wompi-spike` ya se borró).
+`spikes/wompi/recurring.sh`. La firma vive hoy en
+`apps/worker/src/shared/wompi.ts` (la Edge Function temporal `wompi-spike`
+de Supabase ya se borró).
 Mínimo cobrable: `amount_in_cents` ≥ 150000 ($1.500 COP); menos da 422.
 Unidad: centavos (COP × 100).
 

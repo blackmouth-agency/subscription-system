@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 
-# Sin Docker ni Supabase: el Worker corre en workerd con D1 local (Miniflare).
+# Sin Docker: el Worker corre en workerd con D1 local (Miniflare).
 jobs:
   test:
     runs-on: ubuntu-latest
