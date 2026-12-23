@@ -24,6 +24,9 @@ create index payments_subscription_idx on payments (subscription_id);
 
 -- SQLite no cambia un `check`: se reconstruye `installments` con `paid`, el
 -- pago y el Reparto. Nadie la referencia todavía.
+-- No se repite tras el corte: reconstruir una tabla con datos rompe la regla
+-- de que cada migración funcione con el código anterior. Después, un
+-- `check` nuevo va en una tabla o columna nueva.
 create table installments_new (
   id text primary key,
   subscription_id text not null references subscriptions (id),
