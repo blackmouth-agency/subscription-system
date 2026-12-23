@@ -1,20 +1,16 @@
 // #69: registro, confirmación, inicio y cierre de sesión y recuperación de
 // clave con Better Auth sobre D1 local. Los correos quedan en un buzón falso.
 import { describe, expect, it } from "vitest";
-import { call, mailbox, newEmail, newIp, sessionCookie } from "./helpers.ts";
+import {
+  call,
+  mailbox,
+  newEmail,
+  newIp,
+  sessionCookie,
+  verifiedUser,
+} from "./helpers.ts";
 
-const password = "clave-larga-1";
-
-// Usuario con correo ya confirmado, por el mismo camino que en el portal.
-async function verifiedUser(mail: ReturnType<typeof mailbox>, ip: string) {
-  const email = newEmail();
-  await call(mail, "/api/auth/sign-up/email", {
-    ip,
-    json: { name: "Ana", email, password },
-  });
-  await call(mail, mail.linkTo(email), { ip });
-  return email;
-}
+import { password } from "./helpers.ts";
 
 describe("registro con correo y clave", () => {
   it("exige confirmar el correo antes de iniciar sesión", async () => {

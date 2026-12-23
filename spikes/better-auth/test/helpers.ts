@@ -73,3 +73,30 @@ export function sessionCookie(response: Response) {
   if (!cookie) throw new Error("sin cookie de sesión");
   return cookie.split(";")[0];
 }
+
+export const password = "clave-larga-1";
+
+// Usuario con correo ya confirmado, por el mismo camino que en el portal.
+export async function verifiedUser(
+  mail: ReturnType<typeof mailbox>,
+  ip: string,
+) {
+  const email = newEmail();
+  await call(mail, "/api/auth/sign-up/email", {
+    ip,
+    json: { name: "Ana", email, password },
+  });
+  await call(mail, mail.linkTo(email), { ip });
+  return email;
+}
+
+// Usuario confirmado con sesión iniciada: su id y su cookie.
+export async function signedIn(mail: ReturnType<typeof mailbox>, ip: string) {
+  const email = await verifiedUser(mail, ip);
+  const response = await call(mail, "/api/auth/sign-in/email", {
+    ip,
+    json: { email, password },
+  });
+  const { user } = await response.json<{ user: { id: string } }>();
+  return { userId: user.id, cookie: sessionCookie(response) };
+}

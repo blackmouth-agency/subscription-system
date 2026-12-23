@@ -1,3 +1,4 @@
+import { apiKey } from "@better-auth/api-key";
 import { betterAuth } from "better-auth";
 import type { Bindings } from "./env.ts";
 
@@ -39,6 +40,18 @@ export function createAuth(env: Bindings, ctx: ExecutionContext) {
         );
       },
     },
+    // Las claves solo las emite el admin desde /api/admin/api-keys: se
+    // cierran las rutas HTTP del plugin para que nadie cree las suyas.
+    plugins: [apiKey({ apiKeyHeaders: "x-api-key" })],
+    disabledPaths: [
+      "/api-key/create",
+      "/api-key/update",
+      "/api-key/delete",
+      "/api-key/list",
+      "/api-key/get",
+      "/api-key/verify",
+      "/api-key/delete-all-expired-api-keys",
+    ],
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
   });
 }
