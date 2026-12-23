@@ -7,6 +7,7 @@ import { generateInstallments } from "./modules/subscriptions/installments.ts";
 import { clients } from "./modules/clients/routes.ts";
 import { me } from "./modules/me/routes.ts";
 import { partners } from "./modules/partners/routes.ts";
+import { payments } from "./modules/payments/routes.ts";
 import { products } from "./modules/products/routes.ts";
 import { subscriptions } from "./modules/subscriptions/routes.ts";
 
@@ -35,6 +36,7 @@ app.route("/products", products);
 app.route("/clients", clients);
 app.route("/partners", partners);
 app.route("/subscriptions", subscriptions);
+app.route("/subscriptions", payments);
 
 app.onError((err, c) => {
   if (err instanceof HTTPException) {

@@ -84,8 +84,9 @@ const partnerActive = (p: string) => `(${p} is null
 // Historial de un cambio: una sentencia por campo que inserta solo si el
 // valor cambia. Va en el `batch` antes del `update` (lee el valor anterior)
 // y con su misma condición (`where`, con `?8` = `param`): si el cambio no se
-// aplica, tampoco queda historial. El socio se guarda por nombre.
-function history(
+// aplica, tampoco queda historial. El socio se guarda por nombre. También lo
+// usa el pago que activa la suscripción (`modules/payments`).
+export function history(
   db: D1Database,
   id: string,
   changes: Body,
@@ -273,9 +274,10 @@ const listHistory = factory.createMiddleware(async (c, next) => {
 
 // Estado visible de una mensualidad (`i`) de una suscripción (`s`), con
 // `?1` = hoy en Bogotá: `overdue` no se guarda (pending con due_date +
-// gracia < hoy) y la de una cancelada es `voided`. Si faltara la
+// gracia < hoy) y la no pagada de una cancelada es `voided`. Si faltara la
 // fila de `settings`, la gracia es 3 días.
 export const displayStatus = `case
+    when i.status = 'paid' then 'paid'
     when s.status = 'cancelled' then 'voided'
     when i.status = 'pending' and date(i.due_date, '+' || coalesce(
       (select grace_days from settings), 3) || ' days') < ?1 then 'overdue'
