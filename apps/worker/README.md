@@ -2,8 +2,8 @@
 
 Un solo Worker (Hono + D1 + Better Auth) que sirve el portal
 (`apps/portal/dist`) y la API (`/api/*`) en el mismo origen. Reemplazó a
-Supabase (retirado en #81). Decisiones: `docs/adr/0001-*`. Pasos del corte:
-`docs/corte.md`.
+Supabase (retirado en #81). Decisiones: `docs/adr/` (0001 a 0004). Pasos
+del corte: `docs/corte.md`.
 
 ```sh
 npm run test  -w worker   # vitest en workerd con D1 local
@@ -79,8 +79,8 @@ enlace de pago vigente (`null` si el cobro ya no está pending). `GET /:id`
 `GET /` y `GET /:id/activity` (admin, portal: enlaces e intentos).
 Pendiente para LACRE-10 (cobros con Socio): la comisión de un Cobro único
 (Q16 de #72) se redondea hacia abajo a pesos enteros y el resto queda a la
-agencia; `docs/qa.md` dice «al peso más cercano»: confirmar antes de
-implementarla.
+agencia (Comisión + agencia = monto). Q16 reemplaza el «al peso más
+cercano» de `docs/qa.md`.
 
 **Wompi (`src/modules/wompi/`, `src/modules/charges/links.ts`).**
 - Enlaces: cada `POST /api/charges` deja el cobro pending con un enlace de
