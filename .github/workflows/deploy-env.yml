@@ -38,6 +38,7 @@ jobs:
       BETTER_AUTH_URL: ${{ vars.BETTER_AUTH_URL }}
       MAIL_FROM: ${{ vars.MAIL_FROM }}
       WOMPI_API_URL: ${{ vars.WOMPI_API_URL }}
+      LAZEFORE_EVENTS_URL: ${{ vars.LAZEFORE_EVENTS_URL }}
     steps:
       - name: Revisar las variables y secretos del ambiente
         env:
@@ -45,9 +46,10 @@ jobs:
           HAS_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET != '' }}
           HAS_WOMPI_PRIVATE_KEY: ${{ secrets.WOMPI_PRIVATE_KEY != '' }}
           HAS_WOMPI_EVENTS_SECRET: ${{ secrets.WOMPI_EVENTS_SECRET != '' }}
+          HAS_LAZEFORE_EVENTS_SECRET: ${{ secrets.LAZEFORE_EVENTS_SECRET != '' }}
         run: |
           missing=0
-          for name in CLOUDFLARE_ACCOUNT_ID D1_DATABASE_ID BETTER_AUTH_URL MAIL_FROM WOMPI_API_URL; do
+          for name in CLOUDFLARE_ACCOUNT_ID D1_DATABASE_ID BETTER_AUTH_URL MAIL_FROM WOMPI_API_URL LAZEFORE_EVENTS_URL; do
             if [ -z "${!name}" ]; then
               echo "::error::Falta la variable $name en el ambiente $DEPLOY_ENVIRONMENT"
               missing=1
@@ -57,6 +59,7 @@ jobs:
           [ "$HAS_AUTH_SECRET" = true ] || { echo "::error::Falta el secreto BETTER_AUTH_SECRET en $DEPLOY_ENVIRONMENT"; missing=1; }
           [ "$HAS_WOMPI_PRIVATE_KEY" = true ] || { echo "::error::Falta el secreto WOMPI_PRIVATE_KEY en $DEPLOY_ENVIRONMENT"; missing=1; }
           [ "$HAS_WOMPI_EVENTS_SECRET" = true ] || { echo "::error::Falta el secreto WOMPI_EVENTS_SECRET en $DEPLOY_ENVIRONMENT"; missing=1; }
+          [ "$HAS_LAZEFORE_EVENTS_SECRET" = true ] || { echo "::error::Falta el secreto LAZEFORE_EVENTS_SECRET en $DEPLOY_ENVIRONMENT"; missing=1; }
           exit $missing
 
       - uses: actions/checkout@v5
@@ -91,8 +94,9 @@ jobs:
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
           WOMPI_PRIVATE_KEY: ${{ secrets.WOMPI_PRIVATE_KEY }}
           WOMPI_EVENTS_SECRET: ${{ secrets.WOMPI_EVENTS_SECRET }}
+          LAZEFORE_EVENTS_SECRET: ${{ secrets.LAZEFORE_EVENTS_SECRET }}
         run: |
           secrets="$RUNNER_TEMP/secrets.json"
           trap 'rm -f "$secrets"' EXIT
-          node -e 'const { BETTER_AUTH_SECRET, WOMPI_PRIVATE_KEY, WOMPI_EVENTS_SECRET } = process.env; process.stdout.write(JSON.stringify({ BETTER_AUTH_SECRET, WOMPI_PRIVATE_KEY, WOMPI_EVENTS_SECRET }))' > "$secrets"
+          node -e 'const { BETTER_AUTH_SECRET, WOMPI_PRIVATE_KEY, WOMPI_EVENTS_SECRET, LAZEFORE_EVENTS_SECRET } = process.env; process.stdout.write(JSON.stringify({ BETTER_AUTH_SECRET, WOMPI_PRIVATE_KEY, WOMPI_EVENTS_SECRET, LAZEFORE_EVENTS_SECRET }))' > "$secrets"
           npx wrangler deploy --config wrangler.deploy.json --secrets-file "$secrets"

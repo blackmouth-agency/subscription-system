@@ -16,6 +16,7 @@ export const requiredVariables = [
   "BETTER_AUTH_URL",
   "MAIL_FROM",
   "WOMPI_API_URL",
+  "LAZEFORE_EVENTS_URL",
 ] as const;
 
 // Secretos que cada versión sube con `--secrets-file` (deploy-env.yml).
@@ -23,6 +24,7 @@ export const requiredSecrets = [
   "BETTER_AUTH_SECRET",
   "WOMPI_PRIVATE_KEY",
   "WOMPI_EVENTS_SECRET",
+  "LAZEFORE_EVENTS_SECRET",
 ] as const;
 
 export function deployConfig<T extends Config>(
@@ -51,6 +53,7 @@ export function deployConfig<T extends Config>(
       BETTER_AUTH_URL: variables.BETTER_AUTH_URL,
       MAIL_FROM: variables.MAIL_FROM,
       WOMPI_API_URL: variables.WOMPI_API_URL,
+      LAZEFORE_EVENTS_URL: variables.LAZEFORE_EVENTS_URL,
     },
     secrets: { required: [...requiredSecrets] },
   };
