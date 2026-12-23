@@ -8,6 +8,8 @@
 //    N peticiones. Incluye D1 local (corre en el mismo proceso) y el resto
 //    del runtime: es una cota superior de lo que costaría en Cloudflare.
 //
+// 3. `get-session` sin cookie, sin hash: el costo fijo de cada petición.
+//
 // Uso: node bench/cpu-local.mjs [n]   (solo Linux, por /proc)
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -74,8 +76,14 @@ try {
   wrangler(["d1", "execute", "DB", "--local", "--command",
     `update "user" set "emailVerified" = 1 where email like 'bench-${run}-%'`]);
   const signIn = await measure(() => load("sign-in", n));
+  // Sin hash: lo que cuesta montar Better Auth y leer la sesión de D1.
+  const getSession = await measure(() => execFileSync("node", ["-e", `
+    for (let i = 0; i < ${n}; i++) {
+      await (await fetch("${base}/api/auth/get-session")).arrayBuffer();
+    }
+    console.log("{}");`]).toString());
   console.log(JSON.stringify({ n, scryptNodeMs: scrypt,
-    workerdMsPerRequest: { signUp, signIn } }, null, 2));
+    workerdMsPerRequest: { signUp, signIn, getSession } }, null, 2));
 } finally {
   process.kill(-dev.pid, "SIGTERM");
   rmSync(persist, { recursive: true, force: true });
