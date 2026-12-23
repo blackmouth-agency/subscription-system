@@ -1,5 +1,6 @@
 import type { z } from "zod";
-import { factory } from "../../shared/roles.ts";
+import { createFactory } from "hono/factory";
+import type { Env } from "../../shared/roles.ts";
 import type { newCharge } from "./schemas.ts";
 
 type Charge = {
@@ -12,9 +13,13 @@ type Charge = {
   status: string;
 };
 
-type ChargesEnv = { Variables: { charges: Charge[] } };
+export type ChargesEnv = Env & {
+  Variables: { charges: Charge[]; charge: Charge };
+};
 
-const listCharges = factory.createMiddleware<ChargesEnv>(async (c, next) => {
+const factory = createFactory<ChargesEnv>();
+
+const listCharges = factory.createMiddleware(async (c, next) => {
   const { results } = await c.env.DB.prepare(`select id, source,
       external_order_id, concept, amount, currency, status
     from charges order by created_at desc`).all<Charge>();
@@ -22,10 +27,8 @@ const listCharges = factory.createMiddleware<ChargesEnv>(async (c, next) => {
   await next();
 });
 
-type CreatedEnv = { Variables: { charge: Charge } };
-
 // Un cobro por pedido: repetir el mismo pedido devuelve el cobro existente.
-const createCharge = factory.createMiddleware<CreatedEnv>(async (c, next) => {
+const createCharge = factory.createMiddleware(async (c, next) => {
   const body = c.req.valid("json" as never) as z.infer<typeof newCharge>;
   const db = c.env.DB;
   const [, found] = await db.batch<Charge>([

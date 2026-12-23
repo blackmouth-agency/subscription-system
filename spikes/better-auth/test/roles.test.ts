@@ -14,11 +14,17 @@ describe("roles", () => {
     const ip = newIp();
     const { userId, cookie } = await signedIn(mail, ip);
 
-    const before = await call(mail, "/api/charges", { ip, headers: { cookie } });
+    const before = await call(mail, "/api/charges", {
+      ip,
+      headers: { cookie },
+    });
     expect(before.status).toBe(403);
 
     await grant("managers", userId);
-    const after = await call(mail, "/api/charges", { ip, headers: { cookie } });
+    const after = await call(mail, "/api/charges", {
+      ip,
+      headers: { cookie },
+    });
     expect(after.status).toBe(200);
   });
 

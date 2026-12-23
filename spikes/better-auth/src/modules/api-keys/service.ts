@@ -1,13 +1,18 @@
 import { HTTPException } from "hono/http-exception";
 import type { z } from "zod";
 import { createAuth } from "../../auth.ts";
-import { factory } from "../../shared/roles.ts";
+import { createFactory } from "hono/factory";
+import type { Env } from "../../shared/roles.ts";
 import type { issueKey, keyParam } from "./schemas.ts";
 
-type KeysEnv = { Variables: { issued: { id: string; key: string } } };
+export type KeysEnv = Env & {
+  Variables: { issued: { id: string; key: string } };
+};
+
+const factory = createFactory<KeysEnv>();
 
 // La clave en claro solo se devuelve aquí, una vez; D1 guarda su hash.
-const issue = factory.createMiddleware<KeysEnv>(async (c, next) => {
+const issue = factory.createMiddleware(async (c, next) => {
   const body = c.req.valid("json" as never) as z.infer<typeof issueKey>;
   const owner = await c.env.DB.prepare(`select 1 from "user" where id = ?1`)
     .bind(body.userId).first();

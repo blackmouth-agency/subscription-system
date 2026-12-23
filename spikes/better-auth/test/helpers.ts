@@ -13,7 +13,8 @@ export function mailbox() {
   const sent: Mail[] = [];
   const binding = {
     async send(message: { to: string; subject: string; text: string }) {
-      sent.push({ to: message.to, subject: message.subject, text: message.text });
+      const { to, subject, text } = message;
+      sent.push({ to, subject, text });
       return { messageId: crypto.randomUUID() };
     },
   };
@@ -28,8 +29,7 @@ export function mailbox() {
 }
 
 // Una IP distinta por prueba: el rate limit cuenta por IP.
-export const newIp = () =>
-  `10.${rand()}.${rand()}.${rand()}`;
+export const newIp = () => `10.${rand()}.${rand()}.${rand()}`;
 const rand = () => Math.floor(Math.random() * 256);
 
 export const newEmail = () => `u-${crypto.randomUUID()}@economia.test`;

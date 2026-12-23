@@ -1,14 +1,14 @@
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
-import { type Env, requireRole } from "../../shared/roles.ts";
+import { requireRole } from "../../shared/roles.ts";
 import { issueKey, keyParam } from "./schemas.ts";
-import { service } from "./service.ts";
+import { type KeysEnv, service } from "./service.ts";
 
 const respondIssued = service.factory.createHandlers((c) =>
-  c.json(c.get("issued" as never), 201)
+  c.json(c.var.issued, 201)
 );
 
-export const apiKeys = new Hono<Env>()
+export const apiKeys = new Hono<KeysEnv>()
   .post(
     "/",
     zValidator("json", issueKey),

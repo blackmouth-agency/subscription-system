@@ -120,4 +120,15 @@ describe("clave de API de Lazefore", () => {
       });
       expect(response.status).toBe(404);
     });
+
+  // El plugin trae por defecto 10 usos por clave al día: Lazefore se
+  // quedaría sin cobros a media mañana. Aquí: 60 por minuto, en D1.
+  it("acepta 60 cobros por minuto y frena el siguiente", async () => {
+    const s = await setup();
+    const { key } = await issueKey(s);
+    for (let i = 0; i < 60; i++) {
+      expect((await createCharge(s, key)).status).toBe(201);
+    }
+    expect((await createCharge(s, key)).status).toBe(429);
+  });
 });

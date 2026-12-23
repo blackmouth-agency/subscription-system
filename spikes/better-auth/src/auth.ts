@@ -5,7 +5,10 @@ import type { Bindings } from "./env.ts";
 // Better Auth por petición: los bindings de D1 y correo llegan en `env`.
 // Los correos no se esperan (lo piden los docs de Better Auth para no
 // filtrar por tiempo si el correo existe): van a `waitUntil`.
-export function createAuth(env: Bindings, ctx: ExecutionContext) {
+export function createAuth(
+  env: Bindings,
+  ctx: { waitUntil(promise: Promise<unknown>): void },
+) {
   const send = (to: string, subject: string, text: string) =>
     ctx.waitUntil(
       env.EMAIL.send({ to, from: env.MAIL_FROM, subject, text })
@@ -42,7 +45,13 @@ export function createAuth(env: Bindings, ctx: ExecutionContext) {
     },
     // Las claves solo las emite el admin desde /api/admin/api-keys: se
     // cierran las rutas HTTP del plugin para que nadie cree las suyas.
-    plugins: [apiKey({ apiKeyHeaders: "x-api-key" })],
+    // Uso por clave contado en su fila de D1. El plugin trae 10 al día.
+    plugins: [
+      apiKey({
+        apiKeyHeaders: "x-api-key",
+        rateLimit: { timeWindow: 60_000, maxRequests: 60 },
+      }),
+    ],
     disabledPaths: [
       "/api-key/create",
       "/api-key/update",

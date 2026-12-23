@@ -42,6 +42,9 @@ export const requireApiKey = (...roles: Role[]) =>
     if (!key) throw new HTTPException(401, { message: "Falta la clave." });
     const auth = createAuth(c.env, c.executionCtx);
     const result = await auth.api.verifyApiKey({ body: { key } });
+    if (result.error?.code === "RATE_LIMITED") {
+      throw new HTTPException(429, { message: "Demasiadas peticiones." });
+    }
     if (!result.valid || !result.key) {
       throw new HTTPException(401, { message: "Clave inválida." });
     }
