@@ -2,7 +2,7 @@ import { HTTPException } from "hono/http-exception";
 import type { z } from "zod";
 import { createAuth } from "../../auth.ts";
 import { factory } from "../../shared/roles.ts";
-import type { issueKey } from "./schemas.ts";
+import type { issueKey, keyParam } from "./schemas.ts";
 
 type KeysEnv = { Variables: { issued: { id: string; key: string } } };
 
@@ -20,4 +20,19 @@ const issue = factory.createMiddleware<KeysEnv>(async (c, next) => {
   await next();
 });
 
-export const service = { factory, issue };
+// Revocar deja la clave deshabilitada (queda el registro para auditoría).
+// Sin sesión del dueño, el plugin pide su id.
+const revoke = factory.createMiddleware(async (c, next) => {
+  const { id } = c.req.valid("param" as never) as z.infer<typeof keyParam>;
+  const key = await c.env.DB.prepare(
+    `select "referenceId" as owner from apikey where id = ?1`,
+  ).bind(id).first<{ owner: string }>();
+  if (!key) throw new HTTPException(404, { message: "Clave no existe." });
+  const auth = createAuth(c.env, c.executionCtx);
+  await auth.api.updateApiKey({
+    body: { keyId: id, userId: key.owner, enabled: false },
+  });
+  await next();
+});
+
+export const service = { factory, issue, revoke };

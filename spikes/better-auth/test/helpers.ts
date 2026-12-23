@@ -100,3 +100,8 @@ export async function signedIn(mail: ReturnType<typeof mailbox>, ip: string) {
   const { user } = await response.json<{ user: { id: string } }>();
   return { userId: user.id, cookie: sessionCookie(response) };
 }
+
+// Asignar un rol es SQL directo, como `wrangler d1 execute`.
+export const grant = (role: "admins" | "managers", userId: string) =>
+  env.DB.prepare(`insert into ${role} (user_id) values (?1)`)
+    .bind(userId).run();

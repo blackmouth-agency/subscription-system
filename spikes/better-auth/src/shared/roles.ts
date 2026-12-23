@@ -33,3 +33,22 @@ export const requireRole = (...roles: Role[]) =>
     c.set("userId", session.user.id);
     await next();
   });
+
+// Servicio con clave de API (`x-api-key`) cuyo dueño tiene alguno de
+// `roles`. Solo las rutas que lo usan aceptan claves; las del portal no.
+export const requireApiKey = (...roles: Role[]) =>
+  factory.createMiddleware(async (c, next) => {
+    const key = c.req.header("x-api-key");
+    if (!key) throw new HTTPException(401, { message: "Falta la clave." });
+    const auth = createAuth(c.env, c.executionCtx);
+    const result = await auth.api.verifyApiKey({ body: { key } });
+    if (!result.valid || !result.key) {
+      throw new HTTPException(401, { message: "Clave inválida." });
+    }
+    const userId = result.key.referenceId;
+    if (!(await hasRole(c.env.DB, userId, roles))) {
+      throw new HTTPException(403, { message: "No tienes permiso." });
+    }
+    c.set("userId", userId);
+    await next();
+  });

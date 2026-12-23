@@ -1,13 +1,7 @@
 // #69: los roles admin y manager se asignan solo por SQL y un middleware de
 // Hono rechaza a quien no los tenga.
-import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { call, mailbox, newIp, signedIn } from "./helpers.ts";
-
-// Asignar un rol es SQL directo, como `wrangler d1 execute`.
-const grant = (role: "admins" | "managers", userId: string) =>
-  env.DB.prepare(`insert into ${role} (user_id) values (?1)`)
-    .bind(userId).run();
+import { call, grant, mailbox, newIp, signedIn } from "./helpers.ts";
 
 describe("roles", () => {
   it("rechaza ver los cobros sin sesión", async () => {
