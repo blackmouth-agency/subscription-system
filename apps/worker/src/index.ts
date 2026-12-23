@@ -12,6 +12,7 @@ import { partners } from "./modules/partners/routes.ts";
 import { payments } from "./modules/payments/routes.ts";
 import { products } from "./modules/products/routes.ts";
 import { subscriptions } from "./modules/subscriptions/routes.ts";
+import { reconcile } from "./modules/wompi/reconcile.ts";
 import { wompi } from "./modules/wompi/routes.ts";
 
 const app = new Hono<{ Bindings: Bindings }>().basePath("/api");
@@ -53,12 +54,16 @@ app.onError((err, c) => {
   return c.json({ message: "Error interno." }, 500);
 });
 
-// Cron Triggers (`triggers.crons` de wrangler.jsonc). 05:00 UTC = 00:00 en
-// Bogotá: las mensualidades del día; si una corrida falla, la siguiente
-// recupera.
-type Job = (env: Bindings, today: string) => Promise<void>;
+// Cron Triggers (`triggers.crons` de wrangler.jsonc); si una corrida
+// falla, la siguiente recupera.
+// - 05:00 UTC = 00:00 en Bogotá: las mensualidades del día.
+// - 06:00 UTC = 01:00 en Bogotá: conciliación con Wompi de los últimos días.
+type Job = (env: Bindings, today: string, time: number) => Promise<void>;
 const crons: Record<string, Job> = {
   "0 5 * * *": (env, today) => generateInstallments(env.DB, today),
+  "0 6 * * *": async (env, _today, time) => {
+    console.log("Conciliación con Wompi", await reconcile(env, {}, time));
+  },
 };
 
 export default {
@@ -66,6 +71,7 @@ export default {
   async scheduled(controller, env, _ctx) {
     const job = crons[controller.cron];
     if (!job) throw new Error(`Cron desconocido: ${controller.cron}`);
-    await job(env, bogotaDate(controller.scheduledTime));
+    const time = controller.scheduledTime;
+    await job(env, bogotaDate(time), time);
   },
 } satisfies ExportedHandler<Bindings>;

@@ -1,6 +1,8 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, vi } from "vitest";
+import { createApiKeySql } from "../scripts/api-key-sql.ts";
 import { wompiChecksum } from "../src/shared/wompi.ts";
+import { call, mailbox, newIp } from "./helpers.ts";
 
 // Wompi simulado (nunca se llama al real). El Worker y la prueba comparten
 // isolate, así que se reemplaza `fetch` mientras dura cada prueba. Responde
@@ -37,6 +39,7 @@ export function useFakeWompi() {
     delayMs: 0,
     created: () => wompi.requests.filter((r) => r.method === "POST"),
     deactivated: () => wompi.requests.filter((r) => r.method === "PATCH"),
+    listed: () => wompi.requests.filter((r) => r.method === "GET"),
   };
 
   beforeEach(() => {
@@ -135,4 +138,34 @@ export async function signedEvent(tx: Transaction, key?: string) {
     key ?? env.WOMPI_EVENTS_SECRET,
   );
   return event;
+}
+
+// Cobro pending de $amount creado por Lazefore, con su enlace vigente.
+export async function newCharge(amount = 1500) {
+  const { key, sql } = await createApiKeySql({ name: "Lazefore pruebas" });
+  await env.DB.exec(sql);
+  const res = await call(mailbox(), "/api/charges", {
+    ip: newIp(),
+    headers: { "x-api-key": key, "idempotency-key": crypto.randomUUID() },
+    json: {
+      source: "lazefore",
+      external_order_id: `pedido-${crypto.randomUUID()}`,
+      concept: "Sello",
+      amount,
+      client: {
+        name: "Ana",
+        email: `c-${crypto.randomUUID()}@test.local`,
+        type: "natural",
+      },
+    },
+  });
+  const charge = await res.json<{ id: string; link: { url: string } }>();
+  const linkId = charge.link.url.split("/").pop()!;
+  return {
+    id: charge.id,
+    linkId,
+    amount,
+    tx: (overrides: Partial<Transaction> = {}) =>
+      transaction(linkId, amount, overrides),
+  };
 }

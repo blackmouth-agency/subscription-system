@@ -2,11 +2,17 @@ import { createFactory } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { Env } from "../../shared/roles.ts";
 import { verifyWompiEvent } from "../../shared/wompi.ts";
-import type { WompiEvent } from "./schemas.ts";
+import { type Reconciliation, reconcile } from "./reconcile.ts";
+import type { ReconcileRange, WompiEvent } from "./schemas.ts";
 import { recordTransaction } from "./transactions.ts";
 
 const factory = createFactory<
-  Env & { Variables: { received: { duplicate: boolean } } }
+  Env & {
+    Variables: {
+      received: { duplicate: boolean };
+      reconciliation: Reconciliation;
+    };
+  }
 >();
 
 // Wompi no inicia sesión: lo que autoriza es la firma con el secreto de
@@ -35,4 +41,11 @@ const receive = factory.createMiddleware(async (c, next) => {
   await next();
 });
 
-export const service = { factory, receive };
+// «Conciliar ahora» del admin (`requireRole` en la ruta).
+const reconcileNow = factory.createMiddleware(async (c, next) => {
+  const range = c.req.valid("json" as never) as ReconcileRange;
+  c.set("reconciliation", await reconcile(c.env, range));
+  await next();
+});
+
+export const service = { factory, receive, reconcileNow };

@@ -5,10 +5,10 @@
 // secreto de prueba. Cada prueba crea sus datos.
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { createApiKeySql } from "../scripts/api-key-sql.ts";
 import { atOnce } from "./concurrency.ts";
 import { call, mailbox, newIp } from "./helpers.ts";
 import {
+  newCharge,
   signedEvent,
   type Transaction,
   transaction,
@@ -16,36 +16,6 @@ import {
 } from "./wompi.ts";
 
 useFakeWompi();
-
-// Cobro pending de $amount creado por Lazefore, con su enlace vigente.
-export async function newCharge(amount = 1500) {
-  const { key, sql } = await createApiKeySql({ name: "Lazefore pruebas" });
-  await env.DB.exec(sql);
-  const res = await call(mailbox(), "/api/charges", {
-    ip: newIp(),
-    headers: { "x-api-key": key, "idempotency-key": crypto.randomUUID() },
-    json: {
-      source: "lazefore",
-      external_order_id: `pedido-${crypto.randomUUID()}`,
-      concept: "Sello",
-      amount,
-      client: {
-        name: "Ana",
-        email: `c-${crypto.randomUUID()}@test.local`,
-        type: "natural",
-      },
-    },
-  });
-  const charge = await res.json<{ id: string; link: { url: string } }>();
-  const linkId = charge.link.url.split("/").pop()!;
-  return {
-    id: charge.id,
-    linkId,
-    amount,
-    tx: (overrides: Partial<Transaction> = {}) =>
-      transaction(linkId, amount, overrides),
-  };
-}
 
 const send = (event: unknown) =>
   call(mailbox(), "/api/wompi/events", { ip: newIp(), json: event });
@@ -357,7 +327,7 @@ describe("reintentos, concurrencia y fallo a mitad", () => {
 // corre `during`, un trigger aborta el registro del intento de la
 // transacción `id`, a mitad del `batch` (el evento ya se guardó). Se retira
 // siempre, aunque falle una aserción.
-export async function failingAttemptOf(id: string, during: () => Promise<void>) {
+async function failingAttemptOf(id: string, during: () => Promise<void>) {
   const name = `fail_attempt_${crypto.randomUUID().replaceAll("-", "")}`;
   await env.DB.prepare(`create trigger ${name}
     after insert on charge_attempts
