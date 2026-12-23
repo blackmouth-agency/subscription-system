@@ -1,7 +1,8 @@
 // Escribe wrangler.deploy.json para un ambiente de Cloudflare:
 //   node scripts/write-deploy-config.ts <development|production>
-// Lee D1_DATABASE_ID, BETTER_AUTH_URL y MAIL_FROM del entorno (variables
-// del ambiente de GitHub). Luego: `wrangler ... --config wrangler.deploy.json`.
+// Lee D1_DATABASE_ID, BETTER_AUTH_URL, MAIL_FROM y WOMPI_API_URL del
+// entorno (variables del ambiente de GitHub). Luego:
+// `wrangler ... --config wrangler.deploy.json`.
 import { writeFileSync } from "node:fs";
 import { experimental_readRawConfig } from "wrangler";
 import { deployConfig } from "./deploy-config.ts";

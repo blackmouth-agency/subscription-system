@@ -22,6 +22,7 @@ const variables = {
   D1_DATABASE_ID: "11111111-2222-3333-4444-555555555555",
   BETTER_AUTH_URL: "https://economia-dev.example.workers.dev",
   MAIL_FROM: "no-responder@example.com",
+  WOMPI_API_URL: "https://sandbox.wompi.co/v1",
 };
 
 test("desarrollo: Worker y D1 propios, variables del ambiente", () => {
@@ -39,8 +40,11 @@ test("desarrollo: Worker y D1 propios, variables del ambiente", () => {
   assert.deepEqual(config.vars, {
     BETTER_AUTH_URL: "https://economia-dev.example.workers.dev",
     MAIL_FROM: "no-responder@example.com",
+    WOMPI_API_URL: "https://sandbox.wompi.co/v1",
   });
-  assert.deepEqual(config.secrets, { required: ["BETTER_AUTH_SECRET"] });
+  assert.deepEqual(config.secrets, {
+    required: ["BETTER_AUTH_SECRET", "WOMPI_PRIVATE_KEY", "WOMPI_EVENTS_SECRET"],
+  });
   assert.equal(config.main, "src/index.ts");
   assert.deepEqual(config.assets, { directory: "../portal/dist" });
   assert.deepEqual(config.send_email, [{ name: "EMAIL" }]);
@@ -67,6 +71,6 @@ test("variables faltantes: error con todas sus nombres", () => {
         BETTER_AUTH_URL: "https://economia-dev.example.workers.dev",
         MAIL_FROM: "",
       }),
-    /Faltan variables: D1_DATABASE_ID, MAIL_FROM/,
+    /Faltan variables: D1_DATABASE_ID, MAIL_FROM, WOMPI_API_URL/,
   );
 });

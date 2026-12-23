@@ -15,6 +15,14 @@ export const requiredVariables = [
   "D1_DATABASE_ID",
   "BETTER_AUTH_URL",
   "MAIL_FROM",
+  "WOMPI_API_URL",
+] as const;
+
+// Secretos que cada versión sube con `--secrets-file` (deploy-env.yml).
+export const requiredSecrets = [
+  "BETTER_AUTH_SECRET",
+  "WOMPI_PRIVATE_KEY",
+  "WOMPI_EVENTS_SECRET",
 ] as const;
 
 export function deployConfig<T extends Config>(
@@ -42,7 +50,8 @@ export function deployConfig<T extends Config>(
     vars: {
       BETTER_AUTH_URL: variables.BETTER_AUTH_URL,
       MAIL_FROM: variables.MAIL_FROM,
+      WOMPI_API_URL: variables.WOMPI_API_URL,
     },
-    secrets: { required: ["BETTER_AUTH_SECRET"] },
+    secrets: { required: [...requiredSecrets] },
   };
 }
