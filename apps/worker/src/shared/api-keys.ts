@@ -1,5 +1,5 @@
 import { HTTPException } from "hono/http-exception";
-import { keyHash } from "../../scripts/api-key-sql.ts";
+import { keyHash } from "./key-hash.ts";
 
 // Roles de las claves de API (tabla `api_keys`, alta solo por SQL).
 export type ApiKeyRole = "lazefore";

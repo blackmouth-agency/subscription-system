@@ -6,7 +6,8 @@
 // crea sus datos.
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { createApiKeySql, keyHash } from "../scripts/api-key-sql.ts";
+import { createApiKeySql } from "../scripts/api-key-sql.ts";
+import { keyHash } from "../src/shared/key-hash.ts";
 import { atOnce } from "./concurrency.ts";
 import { call, mailbox, newIp, signedInAdmin } from "./helpers.ts";
 import {

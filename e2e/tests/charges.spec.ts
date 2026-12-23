@@ -1,5 +1,6 @@
 import type { APIRequestContext } from "@playwright/test";
-import { createApiKeySql, keyHash } from "../../apps/worker/scripts/api-key-sql.ts";
+import { createApiKeySql } from "../../apps/worker/scripts/api-key-sql.ts";
+import { keyHash } from "../../apps/worker/src/shared/key-hash.ts";
 import { createHmac } from "node:crypto";
 import {
   createUser,

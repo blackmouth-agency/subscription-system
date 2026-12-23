@@ -1,16 +1,8 @@
+import { keyHash } from "../src/shared/key-hash.ts";
+
 // SQL del alta de una clave de API de Lazefore. La clave se muestra una
-// sola vez; la base guarda solo su SHA-256 (`keyHash`, también lo usa el
-// Worker para buscarla). Lo usan scripts/create-api-key.ts y las pruebas.
-// Web Crypto: corre igual en Node y en workerd.
-export async function keyHash(key: string) {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(key),
-  );
-  return [...new Uint8Array(digest)]
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
+// sola vez; la base guarda solo su SHA-256 (`keyHash`). Lo usan
+// scripts/create-api-key.ts y las pruebas.
 
 export async function createApiKeySql({ name }: { name: string }) {
   if (!name.trim()) throw new Error("Falta el nombre de la clave");
