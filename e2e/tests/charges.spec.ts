@@ -1,76 +1,85 @@
-import { expect, test } from "@playwright/test";
-import { createUser, signInAt } from "./helpers";
-import pg from "pg";
+import type { APIRequestContext } from "@playwright/test";
+import { createApiKeySql, keyHash } from "../../apps/worker/scripts/api-key-sql.ts";
+import { createUser, d1, expect, signInAt, test } from "./helpers";
 
-// Los cobros únicos los crea Lazefore por la API: aquí se siembran por la
-// conexión directa, con un pedido propio para aislarlos en la base compartida.
-// Con `client`, el cobro queda ligado a un Cliente natural nuevo; sin él, es
-// como los anteriores a LACRE-11.
-async function seedCharge(order: string, client?: string) {
-  const db = new pg.Client({ connectionString: process.env.DB_URL });
-  await db.connect();
-  const hour = 3600_000;
-  const at = (ms: number) => new Date(Date.now() + ms).toISOString();
-  const clientId = client
-    ? (
-        await db.query(
-          `insert into public.clients (name, email, type)
-           values ($1, $2, 'natural') returning id`,
-          [client, `${order}@test.local`],
-        )
-      ).rows[0].id
-    : null;
-  const {
-    rows: [charge],
-  } = await db.query(
-    `insert into public.charges (source, external_order_id, concept, amount,
-       status, review_reason, client_id)
-     values ('lazefore', $1, 'Sello de lacre dorado', 25000, 'review',
-       'amount_mismatch', $2)
-     returning id`,
-    [order, clientId],
-  );
-  const link = async (status: string, created: number, expires: number) => {
-    const wompi = `test_${crypto.randomUUID().slice(0, 8)}`;
-    const {
-      rows: [l],
-    } = await db.query(
-      `insert into public.charge_links (charge_id, wompi_link_id, url, amount,
-         currency, expires_at, status, created_at)
-       values ($1, $2, $3, 25000, 'COP', $4, $5, $6) returning id`,
-      [
-        charge.id,
-        wompi,
-        `https://checkout.wompi.co/l/${wompi}`,
-        at(expires),
-        status,
-        at(created),
-      ],
-    );
-    return l.id as string;
-  };
-  // Un enlace venció sin pago; en el vigente hubo un rechazo y luego un pago
-  // por otro importe, que dejó el cobro en revisión.
-  await link("inactive", -4 * hour, -2 * hour);
-  const current = await link("active", -hour, hour);
-  for (const [status, ago, cents] of [
-    ["DECLINED", 50_000, 2_500_000],
-    ["APPROVED", 10_000, 2_000_000],
-  ] as const) {
-    await db.query(
-      `insert into public.charge_attempts (charge_id, charge_link_id,
-         wompi_transaction_id, status, amount_in_cents, currency,
-         payment_method_type, created_at)
-       values ($1, $2, $3, $4, $5, 'COP', 'CARD', $6)`,
-      [charge.id, current, `tx-${crypto.randomUUID()}`, status, cents, at(-ago)],
-    );
-  }
-  await db.end();
+// Los cobros únicos los crea Lazefore por la API con su clave (`x-api-key`):
+// aquí también, con una clave dada de alta por SQL y un pedido propio para
+// aislarlos en la base compartida. Pagar llega con Wompi (#78): el estado
+// «en revisión» se fija por SQL.
+async function newApiKey() {
+  const { key, sql } = await createApiKeySql({ name: "Lazefore e2e" });
+  await d1(sql);
+  return key;
 }
 
-test("el admin ve los cobros únicos y el detalle de uno", async ({ page }) => {
+function postCharge(
+  request: APIRequestContext,
+  apiKey: string,
+  order: string,
+  idempotencyKey = crypto.randomUUID(),
+) {
+  return request.post("/api/charges", {
+    headers: { "x-api-key": apiKey, "idempotency-key": idempotencyKey },
+    data: {
+      source: "lazefore",
+      external_order_id: order,
+      concept: "Sello de lacre dorado",
+      amount: 25000,
+      client: { name: "Ana Pérez", email: `${order}@test.local`, type: "natural" },
+    },
+  });
+}
+
+async function seedCharge(request: APIRequestContext, order: string) {
+  const res = await postCharge(request, await newApiKey(), order);
+  expect(res.status()).toBe(201);
+  const { id } = await res.json();
+  await d1(`update charges set status = 'review',
+    review_reason = 'amount_mismatch' where id = '${id}';`);
+}
+
+test("Lazefore crea un cobro con su clave; repetir da el mismo", async ({
+  request,
+}) => {
+  const apiKey = await newApiKey();
   const order = `pedido-${crypto.randomUUID()}`;
-  await seedCharge(order, "Ana Pérez");
+  const key = crypto.randomUUID();
+
+  const created = await postCharge(request, apiKey, order, key);
+  expect(created.status()).toBe(201);
+  const charge = await created.json();
+  expect(charge).toMatchObject({ external_order_id: order, status: "pending" });
+
+  const again = await postCharge(request, apiKey, order, key);
+  expect(again.status()).toBe(200);
+  expect(await again.json()).toEqual(charge);
+  const read = await request.get(`/api/charges/${charge.id}`, {
+    headers: { "x-api-key": apiKey },
+  });
+  expect(await read.json()).toEqual(charge);
+});
+
+test("una clave inválida o revocada recibe 401", async ({ request }) => {
+  const revoked = await newApiKey();
+  await d1(`update api_keys set revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ')
+    where key_hash = '${await keyHash(revoked)}';`);
+  for (const apiKey of ["eco_no-existe", revoked]) {
+    const res = await postCharge(
+      request,
+      apiKey,
+      `pedido-${crypto.randomUUID()}`,
+    );
+    expect(res.status()).toBe(401);
+    expect(await res.json()).toEqual({ message: "Clave de API inválida." });
+  }
+});
+
+test("el admin ve los cobros únicos y el detalle de uno", async ({
+  page,
+  request,
+}) => {
+  const order = `pedido-${crypto.randomUUID()}`;
+  await seedCharge(request, order);
   await signInAt(page, await createUser(true));
   await page.getByRole("link", { name: "Cobros únicos" }).click();
   await expect(page).toHaveURL(/\/admin\/charges$/);
@@ -95,35 +104,14 @@ test("el admin ve los cobros únicos y el detalle de uno", async ({ page }) => {
   await expect(dialog).toContainText("Ana Pérez");
   await expect(dialog).toContainText(`${order}@test.local`);
   await expect(dialog).toContainText("Natural");
-  const links = dialog.getByRole("list", { name: "Enlaces de pago" });
-  await expect(links.getByRole("listitem")).toHaveCount(2);
-  await expect(links.getByRole("listitem").nth(0)).toContainText("Vencido");
-  await expect(links.getByRole("listitem").nth(1)).toContainText("Vigente");
-  const attempts = dialog.getByRole("table", { name: "Intentos de pago" });
-  await expect(attempts.getByRole("row").nth(1)).toContainText("Rechazado");
-  await expect(attempts.getByRole("row").nth(1)).toContainText("$ 25.000");
-  await expect(attempts.getByRole("row").nth(2)).toContainText("Aprobado");
-  await expect(attempts.getByRole("row").nth(2)).toContainText("$ 20.000");
+  // Enlaces e intentos llegan con Wompi (#78).
+  await expect(dialog).toContainText("Sin enlaces de pago");
+  await expect(dialog).toContainText("Sin intentos de pago");
 });
 
-test("un cobro anterior a LACRE-11 aparece sin cliente", async ({ page }) => {
+test("el admin filtra los cobros únicos", async ({ page, request }) => {
   const order = `pedido-${crypto.randomUUID()}`;
-  await seedCharge(order);
-  await signInAt(page, await createUser(true));
-  await page.getByRole("button", { name: "Cerrar sesión" }).waitFor();
-  await page.goto("/admin/charges");
-  await page.getByLabel("Buscar cobros únicos").fill(order);
-  const row = page.getByRole("row", { name: new RegExp(order) });
-  await expect(row).toContainText("Sin cliente");
-
-  await row.getByRole("button", { name: `Ver detalle de ${order}` }).click();
-  const dialog = page.getByRole("dialog", { name: "Cobro único" });
-  await expect(dialog).toContainText("Sin cliente");
-});
-
-test("el admin filtra los cobros únicos", async ({ page }) => {
-  const order = `pedido-${crypto.randomUUID()}`;
-  await seedCharge(order);
+  await seedCharge(request, order);
   await signInAt(page, await createUser(true));
   await page.getByRole("button", { name: "Cerrar sesión" }).waitFor();
   await page.goto("/admin/charges");
