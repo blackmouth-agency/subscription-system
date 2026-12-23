@@ -8,12 +8,9 @@ export const baseURL = "http://localhost:8788";
 export default defineConfig({
   testDir: "./tests",
   // Pruebas de Supabase pendientes de portar al Worker; cada una se activa
-  // al portar su dominio (#74 catálogo, #76 suscripciones, #77 cobros
-  // únicos, #78 cobranza).
+  // al portar su dominio (#76 suscripciones, #77 cobros únicos, #78
+  // cobranza).
   testIgnore: [
-    "clients.spec.ts",
-    "partners.spec.ts",
-    "products.spec.ts",
     "subscriptions.spec.ts",
     "charges.spec.ts",
     "payments.spec.ts",

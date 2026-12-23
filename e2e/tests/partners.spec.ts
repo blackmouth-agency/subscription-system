@@ -1,5 +1,12 @@
-import { expect, test } from "@playwright/test";
-import { addPartner, createUser, findRow, rowAction, signInAt } from "./helpers";
+import {
+  addPartner,
+  createUser,
+  expect,
+  findRow,
+  rowAction,
+  signInAt,
+  test,
+} from "./helpers";
 
 test("el admin crea un socio, lo edita y ve el cambio", async ({ page }) => {
   await signInAt(page, await createUser(true), "/admin/partners");

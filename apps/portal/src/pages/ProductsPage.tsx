@@ -2,6 +2,7 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { formatCop } from "../design/lib/format";
+import RowMenu from "../design/molecules/RowMenu";
 import ProductModal, {
   type NewProduct,
 } from "../design/organisms/ProductModal";
@@ -11,10 +12,10 @@ import { useAdminResource } from "../hooks/useAdminResource";
 import type { Product } from "../resources";
 
 export default function ProductsPage() {
-  const { rows, status, save, error, setError, retry } = useAdminResource<
-    Product,
-    NewProduct
-  >("/products", { saveError: "No pudimos crear el producto." });
+  const { rows, status, editing, setEditing, save, error, setError, retry } =
+    useAdminResource<Product, NewProduct>("/products", {
+      saveError: "No pudimos guardar el producto.",
+    });
   const [creating, setCreating] = useState(false);
   const create = () => {
     setError("");
@@ -51,6 +52,20 @@ export default function ProductsPage() {
             ),
           },
         ]}
+        actions={(p) => (
+          <RowMenu
+            label={p.name}
+            actions={[
+              {
+                label: "Editar",
+                onSelect: () => {
+                  setError("");
+                  setEditing(p);
+                },
+              },
+            ]}
+          />
+        )}
         empty={{
           title: "Todavía no hay productos",
           text: "Crea el primero para poder suscribir clientes.",
@@ -58,10 +73,14 @@ export default function ProductsPage() {
         }}
       />
       <ProductModal
-        open={creating}
+        open={creating || !!editing}
+        product={editing}
         error={error}
         onSubmit={save}
-        onClose={() => setCreating(false)}
+        onClose={() => {
+          setCreating(false);
+          setEditing(undefined);
+        }}
       />
     </CollectionsTemplate>
   );
