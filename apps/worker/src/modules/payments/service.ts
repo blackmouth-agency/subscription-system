@@ -33,7 +33,9 @@ const version = `json_array(status, receiver, partner_id, commission,
 async function read(db: D1Database, id: string, key: string) {
   const [sub, paid, unpaid, commissioned] = await db.batch<Row>([
     db
-      .prepare(`select *, ${version} as version from subscriptions where id = ?`)
+      .prepare(
+        `select *, ${version} as version from subscriptions where id = ?`,
+      )
       .bind(id),
     db.prepare("select * from payments where idempotency_key = ?").bind(key),
     db
