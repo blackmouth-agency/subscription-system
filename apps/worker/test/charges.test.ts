@@ -249,6 +249,49 @@ describe("enlace de pago", () => {
       .toEqual(["failed", "active"]);
   });
 
+  // Wompi creó el enlace pero la base falla al anotarlo (`finishLink`): la
+  // reserva queda `creating` sin cobro roto ni enlace a medias; cuando se
+  // da por abandonada, el reintento crea otro. El enlace que Wompi sí creó
+  // queda sin id en la base (riesgo conocido: no se desactiva en Wompi).
+  it("si la base falla tras crear el enlace en Wompi, el reintento crea otro", async () => {
+    const lazefore = await asLazefore();
+    const key = crypto.randomUUID();
+    const body = order();
+    wompi.fail = true;
+    expect((await lazefore.post(body, key)).status).toBe(502);
+    const id = (await env.DB.prepare(`select id from charges
+      where external_order_id = ?1`).bind(body.external_order_id)
+      .first<string>("id"))!;
+    // Solo en esta prueba: un trigger que aborta anotar el enlace creado.
+    const trigger = `fail_${id.replaceAll("-", "")}`;
+    await env.DB.exec(
+      `create trigger ${trigger} before update on charge_links ` +
+        `when new.charge_id = '${id}' and new.wompi_link_id is not null ` +
+        "begin select raise(abort, 'falla a mitad'); end",
+    );
+    wompi.fail = false;
+    try {
+      expect((await lazefore.post(body, key)).status).toBe(500);
+    } finally {
+      await env.DB.exec(`drop trigger if exists ${trigger}`);
+    }
+    expect(wompi.created()).toHaveLength(2);
+    expect((await linksOf(id)).map((l) => [l.status, l.wompi_link_id]))
+      .toEqual([["failed", null], ["creating", null]]);
+    const read = await (await lazefore.get(id)).json<ChargeBody>();
+    expect([read.status, read.link]).toEqual(["pending", null]);
+
+    // La reserva lleva 3 min: se da por abandonada y se crea otro enlace.
+    await env.DB.prepare(`update charge_links set created_at =
+        strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-3 minutes')
+      where charge_id = ?1 and status = 'creating'`).bind(id).run();
+    const retry = await lazefore.post(body, key);
+    expect(retry.status).toBe(200);
+    expect((await retry.json<ChargeBody>()).link).not.toBeNull();
+    expect((await linksOf(id)).map((l) => l.status))
+      .toEqual(["failed", "failed", "active"]);
+  });
+
   // Lazefore reintenta el pago de un pedido con la misma clave.
   it("tras un pago rechazado o anulado, la misma clave da un enlace para reintentar", async () => {
     const lazefore = await asLazefore();
