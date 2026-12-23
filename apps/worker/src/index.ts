@@ -4,6 +4,7 @@ import { createAuth } from "./auth.ts";
 import type { Bindings } from "./env.ts";
 import { bogotaDate } from "./shared/dates.ts";
 import { generateInstallments } from "./modules/subscriptions/installments.ts";
+import { charges } from "./modules/charges/routes.ts";
 import { clients } from "./modules/clients/routes.ts";
 import { collections, reminders } from "./modules/collections/routes.ts";
 import { me } from "./modules/me/routes.ts";
@@ -40,6 +41,7 @@ app.route("/subscriptions", subscriptions);
 app.route("/subscriptions", payments);
 app.route("/subscriptions", reminders);
 app.route("/installments", collections);
+app.route("/charges", charges);
 
 app.onError((err, c) => {
   if (err instanceof HTTPException) {

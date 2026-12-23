@@ -172,7 +172,8 @@ const update = factory.createMiddleware(async (c, next) => {
   const { id } = c.req.valid("param" as never) as { id: string };
   const body = c.req.valid("json" as never) as Body;
   const db = c.env.DB;
-  const by = { user: c.var.user, at: new Date().toISOString() };
+  // Rutas solo de admin: siempre hay sesión (no clave de API).
+  const by = { user: c.var.user as User, at: new Date().toISOString() };
   const partner = body.partner_id ?? null;
   const columns = Object.keys(body);
   const sets = columns.map((column, i) => `${column} = ?${i + 4}`);
@@ -211,7 +212,8 @@ const changeStatus = factory.createMiddleware(async (c, next) => {
   const { id } = c.req.valid("param" as never) as { id: string };
   const { status } = c.req.valid("json" as never) as { status: string };
   const db = c.env.DB;
-  const by = { user: c.var.user, at: new Date().toISOString() };
+  // Rutas solo de admin: siempre hay sesión (no clave de API).
+  const by = { user: c.var.user as User, at: new Date().toISOString() };
   const from = JSON.stringify(allowedFrom[status]);
   const allowed = (p: string) =>
     `status in (select value from json_each(${p}))`;
