@@ -43,6 +43,8 @@ jobs:
           D1_DATABASE_ID: 00000000-0000-0000-0000-000000000000
           BETTER_AUTH_URL: https://economia.example.com
           MAIL_FROM: no-responder@example.com
+          WOMPI_API_URL: https://sandbox.wompi.example.com/v1
+          LAZEFORE_EVENTS_URL: https://lazefore.example.com/api/events
         run: |
           npm run deploy:config -- production
           npx wrangler deploy --dry-run --config wrangler.deploy.json
