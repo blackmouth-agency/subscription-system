@@ -26,6 +26,8 @@
   "triggers": { "crons": ["0 5 * * *"] },
   "vars": {
     "BETTER_AUTH_URL": "http://localhost:8787",
-    "MAIL_FROM": "no-responder@economia.test"
+    "MAIL_FROM": "no-responder@economia.test",
+    // Sandbox en local; cada ambiente pone la suya (deploy-config.ts).
+    "WOMPI_API_URL": "https://sandbox.wompi.co/v1"
   }
 }

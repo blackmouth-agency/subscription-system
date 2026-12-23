@@ -1,6 +1,7 @@
 import { createFactory } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { Env } from "../../shared/roles.ts";
+import { currentLinkSql, ensureLink } from "./links.ts";
 import type { CreateCharge, ListCharges } from "./schemas.ts";
 
 type Client = { name: string; email: string; type: string };
@@ -15,8 +16,9 @@ export type Charge = {
   status: string;
   review_reason: string | null;
   created_at: string;
-  // Enlace de pago vigente: llega con #78 (Wompi); hasta entonces, null.
-  link: null;
+  // Enlace de pago vigente de Wompi; null si no hay o el cobro no está
+  // pending.
+  link: { id: string; url: string; expires_at: string } | null;
   client: Client;
 };
 
@@ -50,16 +52,16 @@ async function readCharge(db: D1Database, id: string) {
     .prepare(`select c.id, c.source, c.external_order_id, c.concept,
         c.amount, c.currency, c.status, c.review_reason, c.created_at,
         cl.name as client_name, cl.email as client_email,
-        cl.type as client_type
+        cl.type as client_type, ${currentLinkSql} as link
       from charges c join clients cl on cl.id = c.client_id
       where c.id = ?1`)
     .bind(id)
     .first<Record<string, string | number | null>>();
   if (!row) throw notFound();
-  const { client_name, client_email, client_type, ...charge } = row;
+  const { client_name, client_email, client_type, link, ...charge } = row;
   return {
     ...charge,
-    link: null,
+    link: link ? JSON.parse(String(link)) : null,
     client: { name: client_name, email: client_email, type: client_type },
   } as Charge;
 }
@@ -148,6 +150,8 @@ const create = factory.createMiddleware(async (c, next) => {
       message: "La clave de idempotencia ya se usó con otros datos",
     });
   }
+  const charge = await readCharge(db, req.charge_id);
+  await ensureLink(c.env, charge);
   c.set("charge", await readCharge(db, req.charge_id));
   c.set("created", inserted.meta.changes > 0);
   await next();

@@ -12,6 +12,11 @@ export default defineConfig(async () => ({
         bindings: {
           BETTER_AUTH_SECRET: "secreto-de-prueba-de-32-caracteres!!",
           BETTER_AUTH_URL: "http://localhost",
+          // Wompi simulado (test/wompi.ts): un host que no existe, así
+          // nada llega al real.
+          WOMPI_API_URL: "https://wompi.invalid/v1",
+          WOMPI_PRIVATE_KEY: "prv_test_simulado",
+          WOMPI_EVENTS_SECRET: "test_events_simulado",
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
         },
       },

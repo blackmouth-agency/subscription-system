@@ -1,13 +1,17 @@
 // #77: Cobros únicos por HTTP. Lazefore los crea con su clave de API
 // (`x-api-key`) y un admin con su sesión; el admin los lista y ve su
 // detalle. Porta la intención de charges.test.ts, charges-admin.test.ts y
-// manager.test.ts (Deno) y de charges.test.sql (pgTAP). Los enlaces de
-// Wompi llegan con #78. Cada prueba crea sus datos.
+// manager.test.ts (Deno) y de charges.test.sql (pgTAP). Cada cobro pending
+// lleva su enlace de pago de Wompi (simulado, test/wompi.ts). Cada prueba
+// crea sus datos.
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { createApiKeySql, keyHash } from "../scripts/api-key-sql.ts";
 import { atOnce } from "./concurrency.ts";
 import { call, mailbox, newIp, signedInAdmin } from "./helpers.ts";
+import { useFakeWompi } from "./wompi.ts";
+
+const wompi = useFakeWompi();
 
 // Clave de API nueva de Lazefore, dada de alta por el mismo SQL que el
 // script (en la realidad también es SQL).
@@ -72,13 +76,179 @@ describe("crear un cobro único", () => {
       status: "pending",
       review_reason: null,
       created_at: expect.any(String),
-      link: null,
+      link: {
+        id: expect.any(String),
+        url: expect.stringMatching(/^https:\/\/checkout\.wompi\.co\/l\/test_/),
+        expires_at: expect.any(String),
+      },
       client: body.client,
     });
+
+    // Enlace de uso único, monto fijo en COP, que vence a las dos horas.
+    const [link] = wompi.created();
+    expect(link.path).toBe("/payment_links");
+    expect(link.authorization).toBe("Bearer prv_test_simulado");
+    expect(link.body).toEqual({
+      name: "Sello personalizado",
+      description: `Pedido ${body.external_order_id}`,
+      single_use: true,
+      collect_shipping: false,
+      currency: "COP",
+      amount_in_cents: 150000,
+      expires_at: (charge.link as { expires_at: string }).expires_at,
+      sku: charge.id,
+    });
+    const expires = Date.parse(link.body.expires_at as string);
+    expect(Math.abs(expires - Date.now() - 2 * 3_600_000)).toBeLessThan(5_000);
 
     const read = await lazefore.get(charge.id as string);
     expect(read.status).toBe(200);
     expect(await read.json()).toEqual(charge);
+  });
+});
+
+type Link = { id: string; url: string; expires_at: string };
+type ChargeBody = { id: string; status: string; link: Link | null };
+
+// Historial de enlaces del cobro (lo que ve el admin en el detalle).
+const linksOf = async (chargeId: string) =>
+  (
+    await env.DB.prepare(`select status, wompi_link_id, wompi_deactivated_at
+      from charge_links where charge_id = ?1 order by created_at, rowid`)
+      .bind(chargeId).all<Record<string, string | null>>()
+  ).results;
+
+// Vence el enlace vigente (el tiempo no pasa en la prueba).
+const expireLinks = (chargeId: string) =>
+  env.DB.prepare(`update charge_links set expires_at =
+      strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 minute')
+    where charge_id = ?1`).bind(chargeId).run();
+
+describe("enlace de pago", () => {
+  it("renueva el enlace vencido de un cobro pending y desactiva el anterior", async () => {
+    const lazefore = await asLazefore();
+    const key = crypto.randomUUID();
+    const body = order();
+    const first = await (await lazefore.post(body, key)).json<ChargeBody>();
+
+    // Mientras siga vigente, un reintento devuelve el mismo.
+    const again = await (await lazefore.post(body, key)).json<ChargeBody>();
+    expect(again.link).toEqual(first.link);
+    expect(wompi.created()).toHaveLength(1);
+
+    await expireLinks(first.id);
+    // El GET no presenta el vencido como utilizable.
+    expect((await (await lazefore.get(first.id)).json<ChargeBody>()).link)
+      .toBeNull();
+
+    const renewed = await (await lazefore.post(body, key)).json<ChargeBody>();
+    expect(renewed.link).not.toBeNull();
+    expect(renewed.link!.url).not.toBe(first.link!.url);
+    expect(wompi.created()).toHaveLength(2);
+
+    // El anterior se desactiva en Wompi y ambos quedan en el historial.
+    const oldId = first.link!.url.split("/").pop();
+    const [patch] = wompi.deactivated();
+    expect(patch.path).toBe(`/payment_links/${oldId}`);
+    expect(patch.body).toEqual({ active: false });
+    const links = await linksOf(first.id);
+    expect(links.map((l) => l.status)).toEqual(["inactive", "active"]);
+    expect(links[0].wompi_link_id).toBe(oldId);
+    expect(links[0].wompi_deactivated_at).not.toBeNull();
+  });
+
+  it("no renueva el enlace de un cobro paid o review", async () => {
+    const lazefore = await asLazefore();
+    for (const status of ["paid", "review"]) {
+      const key = crypto.randomUUID();
+      const body = order();
+      const { id } = await (await lazefore.post(body, key)).json<ChargeBody>();
+      // El estado lo cambia Wompi (webhook); aquí, SQL.
+      await expireLinks(id);
+      await env.DB.prepare("update charges set status = ?2 where id = ?1")
+        .bind(id, status).run();
+      const charge = await (await lazefore.post(body, key)).json<ChargeBody>();
+      expect(charge.status).toBe(status);
+      expect(charge.link).toBeNull();
+    }
+    expect(wompi.created()).toHaveLength(2);
+  });
+
+  it("si Wompi falla responde 502 y el reintento crea el enlace", async () => {
+    const lazefore = await asLazefore();
+    const key = crypto.randomUUID();
+    const body = order();
+    wompi.fail = true;
+    const res = await lazefore.post(body, key);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({
+      message: "No se pudo generar el enlace de pago. Intenta de nuevo.",
+    });
+
+    wompi.fail = false;
+    const retry = await lazefore.post(body, key);
+    expect(retry.status).toBe(200);
+    const charge = await retry.json<ChargeBody>();
+    expect(charge.link).not.toBeNull();
+    expect((await linksOf(charge.id)).map((l) => l.status))
+      .toEqual(["failed", "active"]);
+  });
+
+  it("si desactivar en Wompi falla, se reintenta en la siguiente solicitud", async () => {
+    const lazefore = await asLazefore();
+    const key = crypto.randomUUID();
+    const body = order();
+    const { id } = await (await lazefore.post(body, key)).json<ChargeBody>();
+    await expireLinks(id);
+    // El vencido ya se retiró y Wompi cae: ni lo desactiva ni crea otro.
+    await env.DB.prepare(`update charge_links set status = 'inactive'
+      where charge_id = ?1`).bind(id).run();
+    wompi.fail = true;
+    expect((await lazefore.post(body, key)).status).toBe(502);
+    expect((await linksOf(id))[0].wompi_deactivated_at).toBeNull();
+
+    wompi.fail = false;
+    expect((await lazefore.post(body, key)).status).toBe(200);
+    expect((await linksOf(id))[0].wompi_deactivated_at).not.toBeNull();
+  });
+
+  it("una reserva abandonada se da por fallida y se crea otro enlace", async () => {
+    const lazefore = await asLazefore();
+    const key = crypto.randomUUID();
+    const body = order();
+    wompi.fail = true;
+    const { status } = await lazefore.post(body, key);
+    expect(status).toBe(502);
+    const id = await env.DB.prepare(`select id from charges
+      where external_order_id = ?1`).bind(body.external_order_id)
+      .first<string>("id");
+    // Una solicitud que murió a mitad dejó la reserva `creating` hace 3 min.
+    await env.DB.prepare(`update charge_links set status = 'creating',
+        created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-3 minutes')
+      where charge_id = ?1`).bind(id).run();
+
+    wompi.fail = false;
+    const charge = await (await lazefore.post(body, key)).json<ChargeBody>();
+    expect(charge.link).not.toBeNull();
+    expect((await linksOf(id!)).map((l) => l.status))
+      .toEqual(["failed", "active"]);
+  });
+
+  it("dos solicitudes a la vez dejan un cobro y un enlace", async () => {
+    const lazefore = await asLazefore();
+    const body = order();
+    wompi.delayMs = 300;
+    const [a, b] = await atOnce([
+      () => lazefore.post(body, crypto.randomUUID()),
+      () => lazefore.post(body, crypto.randomUUID()),
+    ]);
+    const [ca, cb] = [await a.json<ChargeBody>(), await b.json<ChargeBody>()];
+    expect(ca.id).toBe(cb.id);
+    expect(ca.link).not.toBeNull();
+    expect(cb.link).toEqual(ca.link);
+    expect(await countCharges(body.external_order_id)).toBe(1);
+    expect(wompi.created()).toHaveLength(1);
+    expect(await linksOf(ca.id)).toHaveLength(1);
   });
 });
 
@@ -734,6 +904,24 @@ describe("URL de retorno", () => {
       expect(other.status).toBe(200);
       expect(await redirectOf(body.external_order_id)).toBe(normalized);
     }
+  });
+
+  it("va a Wompi con el enlace y el enlace renovado la conserva", async () => {
+    const lazefore = await asLazefore();
+    const origin = await allowOrigin();
+    const key = crypto.randomUUID();
+    const redirect_url = `${origin}/reserva/1?a=1`;
+    const body = order({ redirect_url });
+    const { id } = await (await lazefore.post(body, key)).json<ChargeBody>();
+    await expireLinks(id);
+    expect((await lazefore.post(body, key)).status).toBe(200);
+
+    const sent = wompi.created().map((r) => r.body.redirect_url);
+    expect(sent).toEqual([redirect_url, redirect_url]);
+
+    // Sin URL de retorno, el enlace no lleva ninguna.
+    await lazefore.post(order(), crypto.randomUUID());
+    expect("redirect_url" in wompi.created()[2].body).toBe(false);
   });
 
   it("rechaza con 400 una URL fuera de los orígenes permitidos", async () => {

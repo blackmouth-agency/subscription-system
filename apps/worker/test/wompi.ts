@@ -1,0 +1,138 @@
+import { env } from "cloudflare:workers";
+import { afterEach, beforeEach, vi } from "vitest";
+import { wompiChecksum } from "../src/shared/wompi.ts";
+
+// Wompi simulado (nunca se llama al real). El Worker y la prueba comparten
+// isolate, así que se reemplaza `fetch` mientras dura cada prueba. Responde
+// como el sandbox (docs/wompi.md): `POST /payment_links` → `{ data: { id,
+// … } }`, `PATCH /payment_links/<id>` y `GET /transactions` paginado con
+// `meta.total_results`. Cualquier otra URL falla la prueba.
+export type WompiRequest = {
+  method: string;
+  path: string;
+  url: URL;
+  authorization: string | null;
+  body: Record<string, unknown>;
+};
+
+export type Transaction = {
+  id: string;
+  status: string;
+  amount_in_cents: number;
+  currency: string;
+  payment_link_id: string | null;
+  reference: string;
+  payment_method_type: string;
+  created_at: string;
+};
+
+export function useFakeWompi() {
+  const wompi = {
+    requests: [] as WompiRequest[],
+    // Lo que devuelve `GET /transactions`.
+    transactions: [] as Transaction[],
+    // Wompi responde con error (422) a todo.
+    fail: false,
+    // Espera antes de responder (crear un enlace tarda).
+    delayMs: 0,
+    created: () => wompi.requests.filter((r) => r.method === "POST"),
+    deactivated: () => wompi.requests.filter((r) => r.method === "PATCH"),
+  };
+
+  beforeEach(() => {
+    Object.assign(wompi, {
+      requests: [],
+      transactions: [],
+      fail: false,
+      delayMs: 0,
+    });
+    const api = new URL(env.WOMPI_API_URL);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+      if (url.origin !== api.origin) {
+        throw new Error(`Llamada inesperada: ${request.url}`);
+      }
+      const text = await request.text();
+      wompi.requests.push({
+        method: request.method,
+        path: url.pathname.slice(api.pathname.length),
+        url,
+        authorization: request.headers.get("authorization"),
+        body: text ? JSON.parse(text) : {},
+      });
+      if (wompi.delayMs) await sleep(wompi.delayMs);
+      if (wompi.fail) {
+        return Response.json(
+          { error: { type: "INPUT_VALIDATION_ERROR" } },
+          { status: 422 },
+        );
+      }
+      if (request.method === "POST") {
+        const id = `test_${crypto.randomUUID().slice(0, 8)}`;
+        return Response.json({ data: { id, ...JSON.parse(text) } });
+      }
+      if (request.method === "GET") {
+        const page = Number(url.searchParams.get("page"));
+        const size = Number(url.searchParams.get("page_size"));
+        return Response.json({
+          data: wompi.transactions.slice((page - 1) * size, page * size),
+          meta: { page, page_size: size, total_results: wompi.transactions.length },
+        });
+      }
+      return Response.json({ data: JSON.parse(text) });
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  return wompi;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Transacción de Wompi sobre el enlace `linkId`, como las del sandbox.
+export const transaction = (
+  linkId: string | null,
+  amount: number,
+  overrides: Partial<Transaction> = {},
+): Transaction => ({
+  id: `${Math.floor(Math.random() * 1e6)}-${Date.now()}-${
+    crypto.randomUUID().slice(0, 5)
+  }`,
+  status: "APPROVED",
+  amount_in_cents: amount * 100,
+  currency: "COP",
+  payment_link_id: linkId,
+  reference: `${linkId}_${Date.now()}_x`,
+  payment_method_type: "CARD",
+  created_at: new Date().toISOString(),
+  ...overrides,
+});
+
+// Evento `transaction.updated` firmado con `key` (por defecto, el secreto de
+// eventos de las pruebas, vitest.config.ts).
+export async function signedEvent(tx: Transaction, key?: string) {
+  const event = {
+    event: "transaction.updated",
+    data: { transaction: tx },
+    environment: "test",
+    signature: {
+      properties: [
+        "transaction.id",
+        "transaction.status",
+        "transaction.amount_in_cents",
+      ],
+      checksum: "",
+    },
+    timestamp: Math.floor(Date.now() / 1000),
+    sent_at: new Date().toISOString(),
+  };
+  event.signature.checksum = await wompiChecksum(
+    event,
+    key ?? env.WOMPI_EVENTS_SECRET,
+  );
+  return event;
+}

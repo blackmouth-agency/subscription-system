@@ -5,6 +5,7 @@ declare global {
   namespace Cloudflare {
     interface Env {
       TEST_MIGRATIONS: D1Migration[];
+      WOMPI_EVENTS_SECRET: string;
     }
   }
 }
