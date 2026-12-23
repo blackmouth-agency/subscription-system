@@ -25,10 +25,10 @@ con `BETTER_AUTH_SECRET=<32+ caracteres>` y
 src/index.ts            app Hono (basePath /api), rutas de auth y onError
 src/auth.ts             Better Auth por petición (bindings en env)
 src/env.ts              Bindings
-src/shared/             roles (requireRole), crud del catálogo, zod común
+src/shared/             roles (requireRole), claves de API, crud, zod común
 src/modules/<dominio>/  routes.ts, schemas.ts (zod), service.ts
 migrations/NNNN_*.sql   D1, en orden; nunca se edita una ya aplicada
-scripts/                Node (alta de admin, config. de despliegue)
+scripts/                Node (alta de admin y de claves, despliegue)
 test/                   vitest + @cloudflare/vitest-plugin
 ```
 
@@ -43,6 +43,29 @@ como `{ message }`. Código, tablas y columnas en inglés.
 `requireRole` (401 sin sesión, 403 sin el rol). Un rol vive en su tabla
 (`admins`) y solo se asigna por SQL; un rol nuevo es una migración más una
 entrada en `roleTables` (`src/shared/roles.ts`).
+
+**Claves de API.** Lazefore no inicia sesión: manda `x-api-key`.
+`requireRole` acepta la clave si su rol (`api_keys.role`, hoy
+`lazefore`) está entre los pedidos: 401 si no existe o está revocada, 429
+desde la petición 61 del minuto (contador en D1, `api_key_usage`), 403 si
+la ruta no es para ese rol. Alta solo por SQL:
+`npm run api-key:create -w worker -- <nombre>` (local) o con
+`--remote --config wrangler.deploy.json`; muestra la clave una vez y la
+base guarda su SHA-256. Revocar:
+`update api_keys set revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ') where id = '<id>'`
+con `wrangler d1 execute`. Los orígenes a los que Wompi puede devolver al
+cliente (`redirect_url`) también van por SQL:
+`insert into charge_redirect_origins (source, origin) values ('lazefore', 'https://…')`.
+
+**Cobros únicos (`/api/charges`).** `POST /` (Lazefore o admin) con
+`Idempotency-Key` (uuid) y `{ source: "lazefore", external_order_id,
+concept, amount, currency?: "COP", client: { name, email, type },
+redirect_url? }`: 201 si lo creó, 200 si devolvió el del pedido o el de la
+misma clave; 409 si la clave ya se usó con otros datos o el pedido tiene
+un cobro con otro concepto, importe o moneda. El Cliente se busca por
+correo sin mayúsculas y se crea si no existe. `GET /:id` (Lazefore o
+admin); `GET /` y `GET /:id/activity` (admin, portal). `link` es `null` y
+`activity` vacía hasta #78 (Wompi).
 
 **Auth.** Better Auth atiende solo las rutas listadas en `authRoutes`
 (`src/index.ts`); el resto, registro incluido, da 404. Sin registro
@@ -114,6 +137,9 @@ ambientes sobran tras el corte (#81).
   que en la realidad también es SQL (alta de admin, roles) o para sembrar
   estado imposible por HTTP. Cada prueba crea sus datos y usa una IP propia
   (`newIp`) por el rate limit.
+  Concurrencia: `atOnce` (`test/concurrency.ts`) hace que dos peticiones
+  entren a D1 a la vez; fallo a mitad: un trigger temporal que aborta un
+  paso del `batch` (ver `test/charges.test.ts`).
 - **Playwright (`e2e/`).** `npm run serve:e2e -w worker` levanta el Worker
   en :8788 con D1 propia en `e2e/.wrangler`. Importar `test` de
   `e2e/tests/helpers.ts` (pone una IP por prueba). `createUser(isAdmin)`

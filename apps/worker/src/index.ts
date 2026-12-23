@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { createAuth } from "./auth.ts";
 import type { Bindings } from "./env.ts";
+import { charges } from "./modules/charges/routes.ts";
 import { clients } from "./modules/clients/routes.ts";
 import { me } from "./modules/me/routes.ts";
 import { partners } from "./modules/partners/routes.ts";
@@ -31,6 +32,7 @@ app.route("/me", me);
 app.route("/products", products);
 app.route("/clients", clients);
 app.route("/partners", partners);
+app.route("/charges", charges);
 
 app.onError((err, c) => {
   if (err instanceof HTTPException) {

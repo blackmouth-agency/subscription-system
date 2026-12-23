@@ -1,0 +1,784 @@
+// #77: Cobros únicos por HTTP. Lazefore los crea con su clave de API
+// (`x-api-key`) y un admin con su sesión; el admin los lista y ve su
+// detalle. Porta la intención de charges.test.ts, charges-admin.test.ts y
+// manager.test.ts (Deno) y de charges.test.sql (pgTAP). Los enlaces de
+// Wompi llegan con #78. Cada prueba crea sus datos.
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { createApiKeySql, keyHash } from "../scripts/api-key-sql.ts";
+import { atOnce } from "./concurrency.ts";
+import { call, mailbox, newIp, signedInAdmin } from "./helpers.ts";
+
+// Clave de API nueva de Lazefore, dada de alta por el mismo SQL que el
+// script (en la realidad también es SQL).
+async function newApiKey() {
+  const { key, sql } = await createApiKeySql({ name: "Lazefore pruebas" });
+  await env.DB.exec(sql);
+  return key;
+}
+
+// Lazefore con su clave: atajos para crear y consultar cobros.
+async function asLazefore(key?: string) {
+  const apiKey = key ?? (await newApiKey());
+  const mail = mailbox();
+  const ip = newIp();
+  const headers = (extra: Record<string, string> = {}) => ({
+    "x-api-key": apiKey,
+    ...extra,
+  });
+  const post = (json: unknown, idempotencyKey?: string) =>
+    call(mail, "/api/charges", {
+      ip,
+      json,
+      headers: headers(
+        idempotencyKey ? { "idempotency-key": idempotencyKey } : {},
+      ),
+    });
+  const get = (id: string) =>
+    call(mail, `/api/charges/${id}`, { ip, headers: headers() });
+  return { apiKey, post, get };
+}
+
+const countCharges = (orderId: string) =>
+  env.DB.prepare("select count(*) as n from charges where external_order_id = ?1")
+    .bind(orderId).first<number>("n");
+
+const newClientEmail = () => `cliente-${crypto.randomUUID()}@test.local`;
+
+const order = (overrides: Record<string, unknown> = {}) => ({
+  source: "lazefore",
+  external_order_id: `pedido-${crypto.randomUUID()}`,
+  concept: "Sello personalizado",
+  amount: 1500,
+  client: { name: "Ana Pérez", email: newClientEmail(), type: "natural" },
+  ...overrides,
+});
+
+describe("crear un cobro único", () => {
+  it("Lazefore crea un cobro pending y lo consulta", async () => {
+    const lazefore = await asLazefore();
+    const body = order();
+
+    const res = await lazefore.post(body, crypto.randomUUID());
+    expect(res.status).toBe(201);
+    const charge = await res.json<Record<string, unknown>>();
+    expect(charge).toEqual({
+      id: expect.any(String),
+      source: "lazefore",
+      external_order_id: body.external_order_id,
+      concept: "Sello personalizado",
+      amount: 1500,
+      currency: "COP",
+      status: "pending",
+      review_reason: null,
+      created_at: expect.any(String),
+      link: null,
+      client: body.client,
+    });
+
+    const read = await lazefore.get(charge.id as string);
+    expect(read.status).toBe(200);
+    expect(await read.json()).toEqual(charge);
+  });
+});
+
+describe("clave de API", () => {
+  it("sin clave, con una inválida o revocada: 401 y nada creado", async () => {
+    const mail = mailbox();
+    const revoked = await asLazefore();
+    await env.DB.prepare(`update api_keys
+      set revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ')
+      where key_hash = ?1`).bind(await keyHash(revoked.apiKey)).run();
+    const body = order();
+
+    const anonymous = await call(mail, "/api/charges", {
+      ip: newIp(),
+      json: body,
+      headers: { "idempotency-key": crypto.randomUUID() },
+    });
+    expect(anonymous.status).toBe(401);
+    for (const lazefore of [await asLazefore("eco_no-existe"), revoked]) {
+      const res = await lazefore.post(body, crypto.randomUUID());
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ message: "Clave de API inválida." });
+      expect((await lazefore.get(crypto.randomUUID())).status).toBe(401);
+    }
+    expect(await countCharges(body.external_order_id)).toBe(0);
+  });
+
+  it("frena la petición 61 de una clave en el mismo minuto", async () => {
+    const lazefore = await asLazefore();
+    const other = await asLazefore();
+    const statuses = [];
+    for (let i = 0; i < 61; i++) {
+      statuses.push((await lazefore.get(crypto.randomUUID())).status);
+    }
+    expect(statuses.slice(0, 60).every((s) => s === 404)).toBe(true);
+    const blocked = await lazefore.post(order(), crypto.randomUUID());
+    expect(statuses[60]).toBe(429);
+    expect(blocked.status).toBe(429);
+    expect(await blocked.json()).toEqual({
+      message: "Demasiadas solicitudes. Intenta de nuevo en un minuto.",
+    });
+    // Cada clave tiene su propio límite.
+    expect((await other.get(crypto.randomUUID())).status).toBe(404);
+  });
+});
+
+// Clientes con el correo, sin importar mayúsculas (lo que ve el admin).
+const clientsWithEmail = async (email: string) =>
+  (
+    await env.DB.prepare(`select id, name, email, type from clients
+      where lower(email) = lower(?1)`).bind(email).all()
+  ).results;
+
+const clientIdOf = (orderId: string) =>
+  env.DB.prepare("select client_id from charges where external_order_id = ?1")
+    .bind(orderId).first<string>("client_id");
+
+describe("datos del cobro", () => {
+  it("rechaza con 400 importes bajos, otra moneda, sin clave de idempotencia o sin Cliente válido", async () => {
+    const lazefore = await asLazefore();
+    const key = () => crypto.randomUUID();
+    const cases: [Record<string, unknown>, string | undefined][] = [
+      [order({ amount: 1499 }), key()],
+      [order({ currency: "USD" }), key()],
+      [order({ amount: 2000.5 }), key()],
+      [order({ concept: " " }), key()],
+      [order({ external_order_id: "x".repeat(101) }), key()],
+      [order({ source: "otro" }), key()],
+      [order(), undefined],
+      [order(), "no-es-uuid"],
+      [order({ client: undefined }), key()],
+      [order({ client: { email: newClientEmail(), type: "natural" } }), key()],
+      [
+        order({
+          client: { name: " ", email: newClientEmail(), type: "natural" },
+        }),
+        key(),
+      ],
+      [
+        order({ client: { name: "Ana", email: "ana@", type: "natural" } }),
+        key(),
+      ],
+      [
+        order({
+          client: { name: "Ana", email: newClientEmail(), type: "otro" },
+        }),
+        key(),
+      ],
+    ];
+    for (const [body, idempotencyKey] of cases) {
+      const res = await lazefore.post(body, idempotencyKey);
+      expect(res.status, JSON.stringify(body)).toBe(400);
+      expect(await countCharges(body.external_order_id as string)).toBe(0);
+      const email = (body.client as { email?: string } | undefined)?.email;
+      if (email) expect(await clientsWithEmail(email)).toEqual([]);
+    }
+  });
+});
+
+describe("Cliente del cobro", () => {
+  it("un correo nuevo crea el Cliente y el cobro queda ligado a él", async () => {
+    const lazefore = await asLazefore();
+    const email = newClientEmail();
+    const body = order({
+      client: { name: "Panadería La Espiga", email, type: "commercial" },
+    });
+
+    expect((await lazefore.post(body, crypto.randomUUID())).status).toBe(201);
+
+    const [client] = await clientsWithEmail(email);
+    expect(client).toMatchObject({
+      name: "Panadería La Espiga",
+      email,
+      type: "commercial",
+    });
+    expect(await clientIdOf(body.external_order_id)).toBe(client.id);
+  });
+
+  it("el mismo correo con otras mayúsculas se liga al mismo Cliente", async () => {
+    const lazefore = await asLazefore();
+    const email = newClientEmail();
+    const first = order({ client: { name: "Ana", email, type: "natural" } });
+    const second = order({
+      client: { name: "Ana", email: email.toUpperCase(), type: "natural" },
+    });
+    for (const body of [first, second]) {
+      expect((await lazefore.post(body, crypto.randomUUID())).status)
+        .toBe(201);
+    }
+
+    const clients = await clientsWithEmail(email);
+    expect(clients).toHaveLength(1);
+    for (const body of [first, second]) {
+      expect(await clientIdOf(body.external_order_id)).toBe(clients[0].id);
+    }
+  });
+
+  it("un Cliente que ya existe no cambia de nombre ni de tipo", async () => {
+    const lazefore = await asLazefore();
+    const email = newClientEmail();
+    const first = order({
+      client: { name: "Panadería La Espiga", email, type: "commercial" },
+    });
+    const second = order({
+      client: { name: "Juan Gómez", email, type: "natural" },
+    });
+    await lazefore.post(first, crypto.randomUUID());
+    const res = await lazefore.post(second, crypto.randomUUID());
+
+    expect((await res.json<{ client: unknown }>()).client).toEqual({
+      name: "Panadería La Espiga",
+      email,
+      type: "commercial",
+    });
+    expect(await clientsWithEmail(email)).toHaveLength(1);
+  });
+});
+
+describe("idempotencia", () => {
+  it("la misma clave devuelve el original; con otros datos, 409", async () => {
+    const lazefore = await asLazefore();
+    const key = crypto.randomUUID();
+    const body = order();
+    const first = await (await lazefore.post(body, key))
+      .json<{ id: string }>();
+
+    const again = await lazefore.post(body, key);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual(first);
+
+    const otherOrder = `pedido-${crypto.randomUUID()}`;
+    for (
+      const changed of [
+        { ...body, amount: 2000 },
+        { ...body, concept: "Otro" },
+        { ...body, external_order_id: otherOrder },
+        { ...body, client: { ...body.client, email: newClientEmail() } },
+        { ...body, client: { ...body.client, name: "Otra" } },
+        { ...body, client: { ...body.client, type: "commercial" } },
+      ]
+    ) {
+      const res = await lazefore.post(changed, key);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        message: "La clave de idempotencia ya se usó con otros datos",
+      });
+    }
+    expect(await countCharges(otherOrder)).toBe(0);
+    expect(await countCharges(body.external_order_id)).toBe(1);
+    expect(await (await lazefore.get(first.id)).json()).toEqual(first);
+  });
+
+  it("otra clave para el mismo pedido: mismo cobro o 409", async () => {
+    const lazefore = await asLazefore();
+    const body = order();
+    const first = await (await lazefore.post(body, crypto.randomUUID()))
+      .json<{ id: string }>();
+
+    const same = await lazefore.post(body, crypto.randomUUID());
+    expect(same.status).toBe(200);
+    expect((await same.json<{ id: string }>()).id).toBe(first.id);
+
+    // El pedido conserva su Cliente: otro correo no crea uno nuevo.
+    const otherClient = { ...body.client, email: newClientEmail() };
+    const sameOrder = await lazefore.post(
+      { ...body, client: otherClient },
+      crypto.randomUUID(),
+    );
+    expect(sameOrder.status).toBe(200);
+    expect(await sameOrder.json()).toMatchObject({
+      id: first.id,
+      client: body.client,
+    });
+    expect(await clientsWithEmail(otherClient.email)).toEqual([]);
+
+    for (
+      const changed of [{ ...body, amount: 2000 }, { ...body, concept: "Otro" }]
+    ) {
+      const res = await lazefore.post(changed, crypto.randomUUID());
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        message: "El pedido ya tiene un cobro con otros datos",
+      });
+    }
+    expect(await countCharges(body.external_order_id)).toBe(1);
+  });
+});
+
+describe("concurrencia y fallo a mitad", () => {
+  it("la misma solicitud dos veces a la vez deja un cobro", async () => {
+    const lazefore = await asLazefore();
+    const body = order();
+    const key = crypto.randomUUID();
+
+    const [a, b] = await atOnce([
+      () => lazefore.post(body, key),
+      () => lazefore.post(body, key),
+    ]);
+
+    expect([a.status, b.status].sort()).toEqual([200, 201]);
+    const [ca, cb] = [await a.json(), await b.json()];
+    expect(ca).toEqual(cb);
+    expect(await countCharges(body.external_order_id)).toBe(1);
+  });
+
+  it("dos claves para el mismo pedido a la vez dejan un cobro", async () => {
+    const lazefore = await asLazefore();
+    const body = order();
+
+    const [a, b] = await atOnce([
+      () => lazefore.post(body, crypto.randomUUID()),
+      () => lazefore.post(body, crypto.randomUUID()),
+    ]);
+
+    expect([a.status, b.status].sort()).toEqual([200, 201]);
+    const ids = [await a.json(), await b.json()].map((c) =>
+      (c as { id: string }).id
+    );
+    expect(ids[0]).toBe(ids[1]);
+    expect(await countCharges(body.external_order_id)).toBe(1);
+    expect(await clientsWithEmail(body.client.email)).toHaveLength(1);
+  });
+
+  it("dos cobros a la vez con un correo nuevo crean un solo Cliente", async () => {
+    const lazefore = await asLazefore();
+    const client = { name: "Ana", email: newClientEmail(), type: "natural" };
+
+    const responses = await atOnce([
+      () => lazefore.post(order({ client }), crypto.randomUUID()),
+      () => lazefore.post(order({ client }), crypto.randomUUID()),
+    ]);
+
+    expect(responses.map((r) => r.status)).toEqual([201, 201]);
+    expect(await clientsWithEmail(client.email)).toHaveLength(1);
+  });
+
+  it("un fallo a mitad no deja cobro ni Cliente; el reintento lo crea una vez", async () => {
+    const lazefore = await asLazefore();
+    const body = order();
+    const key = crypto.randomUUID();
+
+    await failingRequestOf(key, async () => {
+      const res = await lazefore.post(body, key);
+      expect(res.status).toBe(500);
+    });
+    expect(await countCharges(body.external_order_id)).toBe(0);
+    expect(await clientsWithEmail(body.client.email)).toEqual([]);
+
+    expect((await lazefore.post(body, key)).status).toBe(201);
+    expect((await lazefore.post(body, key)).status).toBe(200);
+    expect(await countCharges(body.external_order_id)).toBe(1);
+    expect(await clientsWithEmail(body.client.email)).toHaveLength(1);
+  });
+});
+
+// Falla inducida solo desde la prueba (patrón de spikes/d1-local): mientras
+// corre `during`, un trigger aborta el insert de la clave `key`, el último
+// paso del registro. Se retira siempre, aunque falle una aserción. `key`
+// va dentro del SQL: es un uuid creado por la propia prueba.
+async function failingRequestOf(key: string, during: () => Promise<void>) {
+  const name = `fail_request_${key.replaceAll("-", "")}`;
+  await env.DB.prepare(`create trigger ${name}
+    before insert on charge_requests when new.idempotency_key = '${key}'
+    begin select raise(abort, 'fallo inducido'); end`).run();
+  try {
+    await during();
+  } finally {
+    await env.DB.prepare(`drop trigger if exists ${name}`).run();
+  }
+}
+
+// Admin con sesión del portal; sin `isAdmin`, se le quita el rol.
+async function asAdmin(isAdmin = true) {
+  const mail = mailbox();
+  const ip = newIp();
+  const admin = await signedInAdmin(mail, ip);
+  if (!isAdmin) {
+    await env.DB.prepare("delete from admins where user_id = ?1")
+      .bind(admin.userId).run();
+  }
+  const api = (
+    path: string,
+    init: { json?: unknown; headers?: Record<string, string> } = {},
+  ) => call(mail, `/api${path}`, { ip, cookie: admin.cookie, ...init });
+  return { ...admin, api };
+}
+
+describe("quién crea y consulta", () => {
+  it("un admin crea un cobro con su sesión y lo consulta", async () => {
+    const admin = await asAdmin();
+    const body = order();
+    const res = await admin.api("/charges", {
+      json: body,
+      headers: { "idempotency-key": crypto.randomUUID() },
+    });
+    expect(res.status).toBe(201);
+    const charge = await res.json<{ id: string }>();
+
+    const read = await admin.api(`/charges/${charge.id}`);
+    expect(read.status).toBe(200);
+    expect(await read.json()).toEqual(charge);
+    // Lazefore también lo ve.
+    expect((await (await asLazefore()).get(charge.id)).status).toBe(200);
+  });
+
+  it("sin el rol admin: 403 al crear y al consultar", async () => {
+    const user = await asAdmin(false);
+    const { id } = await (
+      await (await asLazefore()).post(order(), crypto.randomUUID())
+    ).json<{ id: string }>();
+    const body = order();
+
+    const created = await user.api("/charges", {
+      json: body,
+      headers: { "idempotency-key": crypto.randomUUID() },
+    });
+    expect(created.status).toBe(403);
+    expect((await user.api(`/charges/${id}`)).status).toBe(403);
+    expect(await countCharges(body.external_order_id)).toBe(0);
+  });
+
+  it("Lazefore no entra a la API de administración: 403", async () => {
+    const lazefore = await asLazefore();
+    const mail = mailbox();
+    const headers = { "x-api-key": lazefore.apiKey };
+    for (const path of ["/api/charges", "/api/clients", "/api/me"]) {
+      const res = await call(mail, path, { ip: newIp(), headers });
+      expect(res.status, path).toBe(403);
+    }
+  });
+
+  it("un cobro que no existe: 404", async () => {
+    const res = await (await asLazefore()).get(crypto.randomUUID());
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ message: "Cobro no encontrado" });
+  });
+});
+
+type Seed = {
+  order: string;
+  concept?: string;
+  amount?: number;
+  status?: "pending" | "paid" | "review";
+  review_reason?: string;
+  created_at?: string;
+};
+
+// Cobro creado por Lazefore; estado y fecha se fijan por SQL (pagar llega
+// con #78 y la fecha la pone la base).
+async function seedCharge(s: Seed) {
+  const lazefore = await asLazefore();
+  const res = await lazefore.post(
+    order({
+      external_order_id: s.order,
+      concept: s.concept ?? "Sello",
+      amount: s.amount ?? 1500,
+    }),
+    crypto.randomUUID(),
+  );
+  const { id } = await res.json<{ id: string }>();
+  await env.DB.prepare(`update charges set status = ?2, review_reason = ?3,
+      created_at = coalesce(?4, created_at) where id = ?1`)
+    .bind(id, s.status ?? "pending", s.review_reason ?? null,
+      s.created_at ?? null).run();
+  return id;
+}
+
+type ListPage = {
+  any: boolean;
+  total: number;
+  totals: unknown[];
+  rows: Record<string, unknown>[];
+};
+
+describe("listado del portal admin", () => {
+  const listAs = (admin: Awaited<ReturnType<typeof asAdmin>>) =>
+    async (query: Record<string, string> = {}) =>
+      admin.api(`/charges?${new URLSearchParams(query)}`);
+
+  it("es solo para admins", async () => {
+    expect((await listAs(await asAdmin(false))()).status).toBe(403);
+    const anonymous = await call(mailbox(), "/api/charges", { ip: newIp() });
+    expect(anonymous.status).toBe(401);
+  });
+
+  it("lista los cobros con sus datos y su Cliente", async () => {
+    const list = listAs(await asAdmin());
+    const prefix = `adm-${crypto.randomUUID().slice(0, 8)}`;
+    const id = await seedCharge({
+      order: `${prefix}-1`,
+      concept: "Sello de lacre",
+      amount: 25000,
+      status: "review",
+      review_reason: "double_payment",
+    });
+
+    const res = await list({ q: prefix });
+    expect(res.status).toBe(200);
+    const body = await res.json<ListPage>();
+    expect(body.total).toBe(1);
+    expect(body.rows).toEqual([{
+      id,
+      source: "lazefore",
+      external_order_id: `${prefix}-1`,
+      concept: "Sello de lacre",
+      amount: 25000,
+      currency: "COP",
+      status: "review",
+      review_reason: "double_payment",
+      created_at: expect.any(String),
+      client: {
+        id: await clientIdOf(`${prefix}-1`),
+        name: "Ana Pérez",
+        email: expect.stringMatching(/^cliente-/),
+        type: "natural",
+      },
+    }]);
+  });
+
+  it("filtra por estado y pagina, más reciente primero", async () => {
+    const list = listAs(await asAdmin());
+    const prefix = `adm-${crypto.randomUUID().slice(0, 8)}`;
+    const at = (day: number) => `2026-12-0${day}T12:00:00.000Z`;
+    await seedCharge({ order: `${prefix}-a`, created_at: at(1) });
+    await seedCharge({
+      order: `${prefix}-b`,
+      created_at: at(2),
+      status: "paid",
+    });
+    await seedCharge({ order: `${prefix}-c`, created_at: at(3) });
+    const orders = async (query: Record<string, string>) => {
+      const body = await (await list({ q: prefix, ...query }))
+        .json<ListPage>();
+      return {
+        total: body.total,
+        orders: body.rows.map((r) => r.external_order_id),
+      };
+    };
+
+    expect(await orders({})).toEqual({
+      total: 3,
+      orders: [`${prefix}-c`, `${prefix}-b`, `${prefix}-a`],
+    });
+    expect(await orders({ status: "pending" })).toEqual({
+      total: 2,
+      orders: [`${prefix}-c`, `${prefix}-a`],
+    });
+    expect(await orders({ size: "2", page: "2" })).toEqual({
+      total: 3,
+      orders: [`${prefix}-a`],
+    });
+    for (
+      const bad of [
+        { status: "overdue" },
+        { source: "otro" },
+        { from: "2026-12-03", to: "2026-12-01" },
+        { size: "101" },
+      ] as Record<string, string>[]
+    ) {
+      expect((await list(bad)).status, JSON.stringify(bad)).toBe(400);
+    }
+  });
+
+  it("filtra por fecha de creación en Bogotá y por origen", async () => {
+    const list = listAs(await asAdmin());
+    const prefix = `adm-${crypto.randomUUID().slice(0, 8)}`;
+    await seedCharge({
+      order: `${prefix}-1`,
+      created_at: "2026-12-01T12:00:00.000Z",
+    });
+    // 22:00 del 2 de diciembre en Bogotá, aunque en UTC ya sea el 3.
+    await seedCharge({
+      order: `${prefix}-2`,
+      created_at: "2026-12-03T03:00:00.000Z",
+    });
+    await seedCharge({
+      order: `${prefix}-3`,
+      created_at: "2026-12-03T12:00:00.000Z",
+    });
+    const orders = async (query: Record<string, string>) =>
+      (await (await list({ q: prefix, ...query })).json<ListPage>()).rows
+        .map((r) => r.external_order_id);
+
+    expect(await orders({ from: "2026-12-02", to: "2026-12-02" }))
+      .toEqual([`${prefix}-2`]);
+    expect(await orders({ from: "2026-12-02" }))
+      .toEqual([`${prefix}-3`, `${prefix}-2`]);
+    expect(await orders({ from: "2026-12-03" })).toEqual([`${prefix}-3`]);
+    expect(await orders({ to: "2026-12-01" })).toEqual([`${prefix}-1`]);
+    expect(await orders({ source: "lazefore" })).toHaveLength(3);
+  });
+
+  it("busca por pedido o concepto sin importar mayúsculas ni acentos", async () => {
+    const list = listAs(await asAdmin());
+    const word = `Lacré-${crypto.randomUUID().slice(0, 8)}`;
+    const id = await seedCharge({
+      order: `adm-${crypto.randomUUID()}`,
+      concept: `Sello ${word} dorado`,
+    });
+    const orderId = `ÁRBOL-${crypto.randomUUID()}`;
+    const byOrder = await seedCharge({ order: orderId });
+    await seedCharge({ order: `adm-${crypto.randomUUID()}`, concept: "Otro" });
+
+    const ids = async (q: string) =>
+      (await (await list({ q })).json<ListPage>()).rows.map((r) => r.id);
+    expect(await ids(word.toUpperCase().replace("É", "E"))).toEqual([id]);
+    expect(await ids(orderId.toLowerCase().replace("á", "a"))).toEqual([
+      byOrder,
+    ]);
+  });
+
+  it("suma los cobros del filtro por estado", async () => {
+    const list = listAs(await asAdmin());
+    const prefix = `adm-${crypto.randomUUID().slice(0, 8)}`;
+    await seedCharge({ order: `${prefix}-1`, amount: 3000, status: "paid" });
+    await seedCharge({ order: `${prefix}-2`, amount: 1500 });
+    await seedCharge({ order: `${prefix}-3`, amount: 1500 });
+    await seedCharge({
+      order: `${prefix}-4`,
+      amount: 6000,
+      status: "review",
+      review_reason: "amount_mismatch",
+    });
+
+    // Los totales cubren todo el filtro, no solo la página.
+    const body = await (await list({ q: prefix, size: "1" })).json<ListPage>();
+    expect(body.any).toBe(true);
+    expect(body.rows).toHaveLength(1);
+    expect(body.totals).toEqual([
+      { status: "paid", amount: 3000, count: 1, percent: 25 },
+      { status: "pending", amount: 3000, count: 2, percent: 25 },
+      { status: "review", amount: 6000, count: 1, percent: 50 },
+    ]);
+
+    // Sin resultados: totales en cero, pero `any` dice que hay cobros.
+    const none = await (await list({ q: `${prefix}-nada` })).json<ListPage>();
+    expect(none).toEqual({
+      any: true,
+      total: 0,
+      rows: [],
+      totals: [
+        { status: "paid", amount: 0, count: 0, percent: 0 },
+        { status: "pending", amount: 0, count: 0, percent: 0 },
+        { status: "review", amount: 0, count: 0, percent: 0 },
+      ],
+    });
+  });
+});
+
+describe("detalle en el portal admin", () => {
+  it("enlaces e intentos del cobro: vacíos hasta #78; 404 si no existe", async () => {
+    const admin = await asAdmin();
+    const id = await seedCharge({ order: `adm-${crypto.randomUUID()}` });
+
+    const res = await admin.api(`/charges/${id}/activity`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ links: [], attempts: [] });
+
+    const missing = await admin.api(`/charges/${crypto.randomUUID()}/activity`);
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ message: "Cobro no encontrado" });
+  });
+
+  it("es solo para admins", async () => {
+    const id = await seedCharge({ order: `adm-${crypto.randomUUID()}` });
+    const user = await asAdmin(false);
+    expect((await user.api(`/charges/${id}/activity`)).status).toBe(403);
+    const res = await call(mailbox(), `/api/charges/${id}/activity`, {
+      ip: newIp(),
+      headers: { "x-api-key": (await asLazefore()).apiKey },
+    });
+    expect(res.status).toBe(403);
+  });
+});
+
+// Origen permitido para Lazefore, dado de alta por SQL como en la realidad.
+async function allowOrigin(
+  origin = `https://${crypto.randomUUID().slice(0, 8)}.lazefore.test`,
+) {
+  await env.DB.prepare(`insert into charge_redirect_origins (source, origin)
+    values ('lazefore', ?1)`).bind(origin).run();
+  return origin;
+}
+
+const redirectOf = (orderId: string) =>
+  env.DB.prepare(`select redirect_url from charges
+    where external_order_id = ?1`).bind(orderId).first<string>("redirect_url");
+
+describe("URL de retorno", () => {
+  it("se guarda normalizada si el origen está permitido; otra clave del pedido no la cambia", async () => {
+    const lazefore = await asLazefore();
+    const origin = await allowOrigin();
+    const host = new URL(origin).host;
+    const local = await allowOrigin(
+      `http://127.0.0.1:${20000 + Math.floor(Math.random() * 40000)}`,
+    );
+    const cases = [
+      [`${origin}/reserva/1?a=1`, `${origin}/reserva/1?a=1`],
+      [`https://${host.toUpperCase()}:443/reserva/a b`, `${origin}/reserva/a%20b`],
+      [`https://${host}\\ajuste\\1`, `${origin}/ajuste/1`],
+      [`${local}/ajuste/1`, `${local}/ajuste/1`],
+    ];
+    for (const [redirect_url, normalized] of cases) {
+      const body = order({ redirect_url });
+      const res = await lazefore.post(body, crypto.randomUUID());
+      expect(res.status, redirect_url).toBe(201);
+      expect(await redirectOf(body.external_order_id)).toBe(normalized);
+
+      const other = await lazefore.post(
+        { ...body, redirect_url: `${origin}/otra` },
+        crypto.randomUUID(),
+      );
+      expect(other.status).toBe(200);
+      expect(await redirectOf(body.external_order_id)).toBe(normalized);
+    }
+  });
+
+  it("rechaza con 400 una URL fuera de los orígenes permitidos", async () => {
+    const lazefore = await asLazefore();
+    const origin = await allowOrigin();
+    const host = new URL(origin).host;
+    const urls = [
+      "https://evil.test/reserva/1",
+      `https://${host}.evil.test/reserva/1`,
+      `https://${host}@evil.test/reserva/1`,
+      `https://user:clave@${host}/reserva/1`,
+      `http://${host}/reserva/1`,
+      `https://${host}:8443/reserva/1`,
+      "http://127.0.0.1:9/reserva/1",
+      "http://localhost:9/reserva/1",
+      "javascript:alert(1)",
+      `//${host}/reserva/1`,
+      "/reserva/1",
+      "no es una url",
+      "",
+      `${origin}/${"a".repeat(2000)}`,
+    ];
+    for (const redirect_url of urls) {
+      const body = order({ redirect_url });
+      const res = await lazefore.post(body, crypto.randomUUID());
+      expect(res.status, redirect_url).toBe(400);
+      expect(await countCharges(body.external_order_id)).toBe(0);
+    }
+  });
+
+  it("la misma clave con otra URL, o sin ella, da 409", async () => {
+    const lazefore = await asLazefore();
+    const origin = await allowOrigin();
+    const key = crypto.randomUUID();
+    const without = order();
+    const body = { ...without, redirect_url: `${origin}/reserva/1` };
+    expect((await lazefore.post(body, key)).status).toBe(201);
+
+    for (const changed of [{ ...body, redirect_url: `${origin}/x` }, without]) {
+      const res = await lazefore.post(changed, key);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        message: "La clave de idempotencia ya se usó con otros datos",
+      });
+    }
+    expect((await lazefore.post(body, key)).status).toBe(200);
+  });
+});
