@@ -1,35 +1,24 @@
-import { expect, test } from "@playwright/test";
-import { createUser, signInAt } from "./helpers";
-import pg from "pg";
+import { createUser, d1, expect, signInAt, test } from "./helpers";
 
-// Sin API de escritura para los datos: se siembran por la conexión directa.
+// Cliente, producto y suscripción nuevos con una mensualidad pendiente que
+// vence en `due` (fecha fija: el Cron Trigger solo genera hasta hoy).
 async function seed(
   client: string,
   product: string,
   due: string,
   phone = "",
 ) {
-  const db = new pg.Client({ connectionString: process.env.DB_URL });
-  await db.connect();
-  const { rows: [c] } = await db.query(
-    "insert into public.clients (name, phone) values ($1, $2) returning id",
-    [client, phone],
-  );
-  const { rows: [p] } = await db.query(
-    "insert into public.products (name, price) values ($1, 50000) returning id",
-    [product],
-  );
-  const { rows: [s] } = await db.query(
-    `insert into public.subscriptions (client_id, product_id, price)
-     values ($1, $2, 50000) returning id`,
-    [c.id, p.id],
-  );
-  await db.query(
-    `insert into public.installments (subscription_id, due_date, amount, status)
-     values ($1, $2, 50000, 'pending')`,
-    [s.id, due],
-  );
-  await db.end();
+  const [c, p, s] = [0, 1, 2].map(() => crypto.randomUUID());
+  await d1(`
+    insert into clients (id, name, phone) values ('${c}', '${client}',
+      '${phone}');
+    insert into products (id, name, price) values ('${p}', '${product}',
+      50000);
+    insert into subscriptions (id, client_id, product_id, price, cycle_date)
+      values ('${s}', '${c}', '${p}', 50000, '${due}');
+    insert into installments (id, subscription_id, due_date, amount, status)
+      values ('${crypto.randomUUID()}', '${s}', '${due}', 50000, 'pending');
+  `);
 }
 
 test("el admin ve los cobros, filtra, busca y registra un pago", async ({
@@ -137,6 +126,9 @@ test("el admin avisa por WhatsApp desde la lista y el mapa", async ({
 
   await page.getByRole("button", { name: "Vista" }).click();
   await page.getByRole("menuitemradio", { name: "Mapa" }).click();
+  // Hasta que llega el mapa sigue la lista: su menú se cerraría al cambiar.
+  await expect(page.getByRole("table", { name: /últimos 12 meses/ }))
+    .toBeVisible();
   await expectTab(`${a} · ${product}`);
 
   // Sin teléfono: error y «Editar cliente» para arreglarlo ahí mismo.
@@ -163,7 +155,7 @@ test("una cuenta sin el rol ve sin acceso en cobros", async ({ page }) => {
 test("el admin concilia con Wompi desde Cobros", async ({ page }) => {
   const bodies: unknown[] = [];
   let fail = false;
-  await page.route("**/functions/v1/api/wompi/reconcile", async (route) => {
+  await page.route("**/api/wompi/reconcile", async (route) => {
     bodies.push(route.request().postDataJSON());
     if (fail) return route.fulfill({ status: 502, json: { message: "x" } });
     await route.fulfill({
