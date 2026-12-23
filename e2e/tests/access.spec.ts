@@ -46,7 +46,7 @@ test("un admin dado de alta por script elige su contraseña con el enlace del co
   page,
 }) => {
   const email = newEmail("alta");
-  createAdmin(email);
+  await createAdmin(email);
 
   await requestLink(page, email);
   await page.goto(await lastLinkTo(email));

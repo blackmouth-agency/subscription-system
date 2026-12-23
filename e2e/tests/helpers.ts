@@ -1,5 +1,3 @@
-import { execFileSync } from "node:child_process";
-import path from "node:path";
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
 import { createAdminSql } from "../../apps/worker/scripts/admin-sql.ts";
 import { baseURL } from "../playwright.config";
@@ -23,23 +21,24 @@ export const newEmail = (name = "e2e") =>
   `${name}-${crypto.randomUUID()}@test.local`;
 
 // SQL contra la D1 local del Worker de las pruebas, como `wrangler d1
-// execute` en un ambiente real.
-function d1(sql: string) {
-  const worker = path.resolve(__dirname, "../../apps/worker");
-  execFileSync(
-    "npx",
-    [
-      "wrangler", "d1", "execute", "DB", "--local",
-      "--persist-to", path.resolve(__dirname, "../.wrangler"),
-      "--command", sql,
-    ],
-    { cwd: worker, stdio: "pipe" },
-  );
+// execute` en un ambiente real, pero por la API de D1 del explorador local
+// de `wrangler dev`: corre en el mismo proceso que el Worker. Otro proceso
+// sobre el mismo SQLite (el CLI) choca con él (SQLITE_BUSY).
+async function d1(sql: string) {
+  const api = `${baseURL}/cdn-cgi/local/explorer/api/d1/database`;
+  const { result } = await (await fetch(api)).json();
+  const id = result.find((db: { name: string }) => db.name === "DB").uuid;
+  const response = await fetch(`${api}/${id}/raw`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ sql }),
+  });
+  if (!response.ok) throw new Error(await response.text());
 }
 
 // Alta de un admin con el script SQL del Worker (sin contraseña).
-export function createAdmin(email: string) {
-  d1(createAdminSql({ email, name: "Admin" }));
+export async function createAdmin(email: string) {
+  await d1(createAdminSql({ email, name: "Admin" }));
 }
 
 type SentMail = { messageId: string; to: string[]; sentAt: string };
@@ -91,10 +90,10 @@ async function choosePassword(email: string) {
 // rol después del alta: tiene sesión pero no acceso.
 export async function createUser(isAdmin: boolean): Promise<string> {
   const email = newEmail();
-  createAdmin(email);
+  await createAdmin(email);
   await choosePassword(email);
   if (!isAdmin) {
-    d1(`delete from admins where user_id =
+    await d1(`delete from admins where user_id =
       (select id from "user" where email = '${email}');`);
   }
   return email;

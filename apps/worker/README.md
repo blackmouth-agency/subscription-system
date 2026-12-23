@@ -25,7 +25,7 @@ con `BETTER_AUTH_SECRET=<32+ caracteres>` y
 src/index.ts            app Hono (basePath /api), rutas de auth y onError
 src/auth.ts             Better Auth por petición (bindings en env)
 src/env.ts              Bindings
-src/shared/             roles (requireRole), utilidades comunes
+src/shared/             roles (requireRole), crud del catálogo, zod común
 src/modules/<dominio>/  routes.ts, schemas.ts (zod), service.ts
 migrations/NNNN_*.sql   D1, en orden; nunca se edita una ya aplicada
 scripts/                Node (alta de admin)
@@ -78,5 +78,7 @@ mitad (patrones en `spikes/d1-local`).
   `e2e/tests/helpers.ts` (pone una IP por prueba). `createUser(isAdmin)`
   da de alta por el script y elige la contraseña por el enlace;
   `lastLinkTo(correo)` lee el correo capturado por `wrangler dev` (su
-  explorador local). Las specs de Supabase sin portar están en
+  explorador local). El SQL de las pruebas va por la API de D1 de ese
+  mismo explorador, no por `wrangler d1 execute`: otro proceso sobre el
+  SQLite local choca con el Worker (SQLITE_BUSY). Las specs de Supabase sin portar están en
   `testIgnore` de `e2e/playwright.config.ts`: cada ticket activa las suyas.
