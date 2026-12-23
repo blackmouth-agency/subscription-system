@@ -2,7 +2,10 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { createAuth } from "./auth.ts";
 import type { Bindings } from "./env.ts";
+import { clients } from "./modules/clients/routes.ts";
 import { me } from "./modules/me/routes.ts";
+import { partners } from "./modules/partners/routes.ts";
+import { products } from "./modules/products/routes.ts";
 
 const app = new Hono<{ Bindings: Bindings }>().basePath("/api");
 
@@ -25,6 +28,9 @@ for (const [method, path] of authRoutes) {
 }
 
 app.route("/me", me);
+app.route("/products", products);
+app.route("/clients", clients);
+app.route("/partners", partners);
 
 app.onError((err, c) => {
   if (err instanceof HTTPException) {
