@@ -44,13 +44,20 @@ como `{ message }`. Código, tablas y columnas en inglés.
 **Autorización.** D1 no tiene RLS: toda ruta del negocio monta
 `requireRole` (401 sin sesión, 403 sin el rol). Un rol vive en su tabla
 (`admins`) y solo se asigna por SQL; un rol nuevo es una migración más una
-entrada en `roleTables` (`src/shared/roles.ts`).
+entrada en `roleTables` (`src/shared/roles.ts`). La única excepción es el
+webhook de Wompi (`POST /api/wompi/events`): no hay sesión ni clave, lo
+autoriza la firma. Contra CSRF, una mutación (no GET/HEAD/OPTIONS) con la
+cookie de sesión solo pasa si `Origin` es el de `BETTER_AUTH_URL` o uno de
+`TRUSTED_ORIGINS` (403 «Origen no permitido.»); no aplica a `x-api-key`
+ni al webhook.
 
 **Claves de API.** Lazefore no inicia sesión: manda `x-api-key`.
 `requireRole` acepta la clave si su rol (`api_keys.role`, hoy
 `lazefore`) está entre los pedidos: 401 si no existe o está revocada, 429
 desde la petición 61 del minuto (contador en D1, `api_key_usage`), 403 si
-la ruta no es para ese rol. Alta solo por SQL:
+la ruta no es para ese rol. El minuto es una ventana fija (no deslizante):
+en el cambio de minuto pueden pasar hasta 120 en pocos segundos, y cuentan
+también las peticiones que luego dan 403. Alta solo por SQL:
 `npm run api-key:create -w worker -- <nombre>` (local) o con
 `--remote --config wrangler.deploy.json`; muestra la clave una vez y la
 base guarda su SHA-256. Revocar:
@@ -68,8 +75,12 @@ un cobro con otro concepto, importe o moneda; 502 si Wompi no creó el
 enlace (reintentar con la misma clave es seguro). El Cliente se busca por
 correo sin mayúsculas y se crea si no existe. La respuesta trae `link`, el
 enlace de pago vigente (`null` si el cobro ya no está pending). `GET /:id`
-(Lazefore o admin); `GET /` y `GET /:id/activity` (admin, portal: enlaces e
-intentos).
+(admin, todos; con `x-api-key`, solo los que creó esa clave, si no 404);
+`GET /` y `GET /:id/activity` (admin, portal: enlaces e intentos).
+Pendiente para LACRE-10 (cobros con Socio): la comisión de un Cobro único
+(Q16 de #72) se redondea hacia abajo a pesos enteros y el resto queda a la
+agencia; `docs/qa.md` dice «al peso más cercano»: confirmar antes de
+implementarla.
 
 **Wompi (`src/modules/wompi/`, `src/modules/charges/links.ts`).**
 - Enlaces: cada `POST /api/charges` deja el cobro pending con un enlace de
@@ -92,7 +103,9 @@ intentos).
   `0 6 * * *` traen `GET /transactions` (desde hace 3 días hasta mañana,
   Bogotá) y pasan cada transacción final con destino conocido por el
   mismo registro: recuperan lo que no llegó por el webhook sin duplicar.
-  502 si Wompi falla.
+  Un evento ya guardado sin cobro (llegó antes de conocerse el enlace) no
+  cuenta como duplicado: si ahora hay destino, se aplica. 502 si Wompi
+  falla.
 
 **Aviso de pago a Lazefore (`src/modules/charge-notifications/`).**
 - Cuando un cobro de Lazefore pasa a `paid` (webhook o conciliación), el
@@ -114,7 +127,8 @@ intentos).
   anotar la entrega, se reenvía con el mismo `id` (Lazefore lo procesa
   una vez). Sin URL o secreto, el cron falla sin reclamar nada.
 - `GET /api/charge-notifications?status=pending|delivered|failed` (admin):
-  los 100 más recientes con su pedido, intentos y último error. Resolver un
+  los 100 más recientes con su pedido, intentos y último error. El portal
+  avisa de los fallidos en Cobros únicos («Ver avisos»). Resolver un
   fallido es a mano, con Lazefore.
 
 **Auth.** Better Auth atiende solo las rutas listadas en `authRoutes`
@@ -158,6 +172,34 @@ nuevo.»). Lectura de cobros en `/api/installments` (lista, `/map`,
 `/payable`, `/options`) y aviso en `/api/subscriptions/:id/reminder`
 (`src/modules/collections/`). La búsqueda sin acentos pliega el nombre
 en SQL (`src/shared/search.ts`).
+
+## Diferencias con Supabase
+
+Comportamientos que cambiaron al pasar de Supabase a este Worker:
+
+- 403 dice «No tienes acceso.» (antes «Sin acceso»).
+- Se valida antes que el rol (`zValidator` va antes de `requireRole`): un
+  no admin, o una clave inválida, con un cuerpo inválido recibe 400 en vez
+  de 401/403.
+- El historial de suscripciones lo escribe el servicio: los cambios hechos
+  por SQL directo ya no quedan (antes los registraba un trigger).
+- `POST` y `PATCH /api/subscriptions` pueden dar 409 «Inténtalo de nuevo.»
+  si otro cambio (p. ej. desactivar el socio) se cruzó con la escritura y
+  nada más lo explica (`src/modules/subscriptions/service.ts`); el pago da
+  el mismo 409 tras cinco intentos.
+- La búsqueda sin acentos solo pliega `ÁÉÍÓÚÜÑÀÈÌÒÙÇ` (y minúsculas), no
+  todo lo que plegaba `unaccent` (`src/shared/search.ts`).
+- El orden por nombre es `collate nocase`, no la collation de Postgres:
+  con acentos el orden puede variar.
+- Todas las marcas de tiempo de la API salen en ISO UTC con milisegundos y
+  `Z` (antes `+00:00` con microsegundos), no solo las del aviso a Lazefore.
+- `GET /api/charges/:id` con clave de API solo ve los cobros de esa clave
+  (antes cualquier cobro).
+- Mejora: una transacción de Wompi guardada sin cobro (su enlace aún no
+  tenía id) ya no queda como duplicado para siempre: la conciliación la
+  aplica si el destino existe (en Supabase quedaba con el cobro pending).
+- Mutaciones con cookie exigen `Origin` del portal (antes bastaba
+  `SameSite=Lax`).
 
 ## Despliegue
 
