@@ -3,6 +3,12 @@ import { HTTPException } from "hono/http-exception";
 import { createAuth } from "./auth.ts";
 import type { Bindings } from "./env.ts";
 import { bogotaDate } from "./shared/dates.ts";
+import {
+  dispatchNotifications,
+} from "./modules/charge-notifications/dispatch.ts";
+import {
+  chargeNotifications,
+} from "./modules/charge-notifications/routes.ts";
 import { generateInstallments } from "./modules/subscriptions/installments.ts";
 import { charges } from "./modules/charges/routes.ts";
 import { clients } from "./modules/clients/routes.ts";
@@ -45,6 +51,7 @@ app.route("/subscriptions", reminders);
 app.route("/installments", collections);
 app.route("/charges", charges);
 app.route("/wompi", wompi);
+app.route("/charge-notifications", chargeNotifications);
 
 app.onError((err, c) => {
   if (err instanceof HTTPException) {
@@ -58,11 +65,16 @@ app.onError((err, c) => {
 // falla, la siguiente recupera.
 // - 05:00 UTC = 00:00 en Bogotá: las mensualidades del día.
 // - 06:00 UTC = 01:00 en Bogotá: conciliación con Wompi de los últimos días.
+// - Cada minuto: avisos de pago pendientes a Lazefore.
 type Job = (env: Bindings, today: string, time: number) => Promise<void>;
 const crons: Record<string, Job> = {
   "0 5 * * *": (env, today) => generateInstallments(env.DB, today),
   "0 6 * * *": async (env, _today, time) => {
     console.log("Conciliación con Wompi", await reconcile(env, {}, time));
+  },
+  "* * * * *": async (env, _today, time) => {
+    const summary = await dispatchNotifications(env, time);
+    if (summary.sent > 0) console.log("Avisos a Lazefore", summary);
   },
 };
 

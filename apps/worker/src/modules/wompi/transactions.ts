@@ -10,6 +10,8 @@
 //    - APPROVED: un cobro ya pagado pasa a review por doble pago; uno
 //      pending con otra moneda o importe, a review con el motivo; si no,
 //      queda paid con este intento y sus enlaces vigentes se retiran.
+//      Si es de Lazefore, deja el aviso `charge.paid` (#80), en este mismo
+//      `batch`: no hay pago sin aviso ni aviso sin pago.
 //    - VOIDED de la transacción que lo pagó: paid → pending.
 //    - DECLINED, ERROR y PENDING solo registran el intento.
 // Las sentencias se leen en orden: cada una ve lo que dejó la anterior.
@@ -41,7 +43,7 @@ function wompiTime(value: unknown) {
   return Number.isNaN(ms) ? null : new Date(ms).toISOString();
 }
 
-// ?1 evento, ?3 transacción, ?4 estado, ?5 enlace.
+// ?1 evento, ?3 transacción, ?4 estado, ?5 enlace, ?14 aviso.
 const fresh = "exists (select 1 from wompi_events where id = ?1)";
 const chargeId = "(select charge_id from charge_links where wompi_link_id = ?5)";
 const attemptId =
@@ -74,6 +76,7 @@ export async function recordTransaction(
     tx.payment_method_type ?? null,
     tx.reference ?? null,
     wompiTime(tx.created_at),
+    crypto.randomUUID(),
   ];
   // Cada sentencia recibe los parámetros hasta el mayor `?N` que usa.
   const statement = (sql: string) => {
@@ -108,6 +111,20 @@ export async function recordTransaction(
         and ${approved}`),
     statement(`update charges set status = 'paid', paid_attempt_id = ${attemptId}
       where id = ${chargeId} and status = 'pending' and ${approved}`),
+    // Aviso a Lazefore (charge_notifications): solo si este intento acaba
+    // de pagar el cobro. `unique charge_attempt_id`: uno por pago.
+    statement(`insert into charge_notifications (id, charge_id,
+        charge_attempt_id, payload)
+      select ?14, c.id, c.paid_attempt_id, json_object('id', ?14,
+        'type', 'charge.paid', 'created_at', ${now}, 'data', json_object(
+          'charge_id', c.id, 'source', c.source,
+          'external_order_id', c.external_order_id, 'amount', c.amount,
+          'currency', c.currency))
+      from charges c
+      where c.id = ${chargeId} and c.status = 'paid'
+        and c.source = 'lazefore' and c.paid_attempt_id = ${attemptId}
+        and ${approved}
+      on conflict (charge_attempt_id) do nothing`),
     // El enlace pagado es de un solo uso y Wompi ya lo desactivó; si hubiera
     // otro vigente, queda retirado para desactivarlo en Wompi.
     statement(`update charge_links

@@ -8,7 +8,9 @@ import { call, mailbox, newIp } from "./helpers.ts";
 // isolate, así que se reemplaza `fetch` mientras dura cada prueba. Responde
 // como el sandbox (docs/wompi.md): `POST /payment_links` → `{ data: { id,
 // … } }`, `PATCH /payment_links/<id>` y `GET /transactions` paginado con
-// `meta.total_results`. Cualquier otra URL falla la prueba.
+// `meta.total_results`. Otro origen va a su servicio simulado
+// (`fakeServices`, p. ej. Lazefore en test/lazefore.ts); cualquier otra URL
+// falla la prueba.
 export type WompiRequest = {
   method: string;
   path: string;
@@ -27,6 +29,12 @@ export type Transaction = {
   payment_method_type: string;
   created_at: string;
 };
+
+// Servicios simulados además de Wompi, por origen.
+export const fakeServices = new Map<
+  string,
+  (request: Request) => Promise<Response>
+>();
 
 export function useFakeWompi() {
   const wompi = {
@@ -54,6 +62,8 @@ export function useFakeWompi() {
       const request = new Request(input, init);
       const url = new URL(request.url);
       if (url.origin !== api.origin) {
+        const fake = fakeServices.get(url.origin);
+        if (fake) return fake(request);
         throw new Error(`Llamada inesperada: ${request.url}`);
       }
       const text = await request.text();
@@ -141,31 +151,40 @@ export async function signedEvent(tx: Transaction, key?: string) {
 }
 
 // Cobro pending de $amount creado por Lazefore, con su enlace vigente.
+// `renew()` repite la solicitud (misma clave) y devuelve el enlace que
+// queda vigente, como Lazefore tras un rechazo o una anulación.
 export async function newCharge(amount = 1500) {
   const { key, sql } = await createApiKeySql({ name: "Lazefore pruebas" });
   await env.DB.exec(sql);
-  const res = await call(mailbox(), "/api/charges", {
-    ip: newIp(),
-    headers: { "x-api-key": key, "idempotency-key": crypto.randomUUID() },
-    json: {
-      source: "lazefore",
-      external_order_id: `pedido-${crypto.randomUUID()}`,
-      concept: "Sello",
-      amount,
-      client: {
-        name: "Ana",
-        email: `c-${crypto.randomUUID()}@test.local`,
-        type: "natural",
-      },
+  const idempotencyKey = crypto.randomUUID();
+  const body = {
+    source: "lazefore",
+    external_order_id: `pedido-${crypto.randomUUID()}`,
+    concept: "Sello",
+    amount,
+    client: {
+      name: "Ana",
+      email: `c-${crypto.randomUUID()}@test.local`,
+      type: "natural",
     },
-  });
-  const charge = await res.json<{ id: string; link: { url: string } }>();
+  };
+  const request = async () => {
+    const res = await call(mailbox(), "/api/charges", {
+      ip: newIp(),
+      headers: { "x-api-key": key, "idempotency-key": idempotencyKey },
+      json: body,
+    });
+    return res.json<{ id: string; link: { url: string } }>();
+  };
+  const charge = await request();
   const linkId = charge.link.url.split("/").pop()!;
   return {
     id: charge.id,
+    orderId: body.external_order_id,
     linkId,
     amount,
     tx: (overrides: Partial<Transaction> = {}) =>
       transaction(linkId, amount, overrides),
+    renew: async () => (await request()).link.url.split("/").pop()!,
   };
 }

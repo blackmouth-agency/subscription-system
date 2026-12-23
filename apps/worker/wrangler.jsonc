@@ -24,7 +24,8 @@
   "send_email": [{ "name": "EMAIL" }],
   // Mensualidades del día: 05:00 UTC = 00:00 en Bogotá.
   // Conciliación con Wompi: 06:00 UTC = 01:00 en Bogotá.
-  "triggers": { "crons": ["0 5 * * *", "0 6 * * *"] },
+  // Avisos de pago a Lazefore: cada minuto.
+  "triggers": { "crons": ["0 5 * * *", "0 6 * * *", "* * * * *"] },
   "vars": {
     "BETTER_AUTH_URL": "http://localhost:8787",
     "MAIL_FROM": "no-responder@economia.test",

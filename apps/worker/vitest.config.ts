@@ -17,6 +17,10 @@ export default defineConfig(async () => ({
           WOMPI_API_URL: "https://wompi.invalid/v1",
           WOMPI_PRIVATE_KEY: "prv_test_simulado",
           WOMPI_EVENTS_SECRET: "test_events_simulado",
+          // Lazefore simulado (test/lazefore.ts), igual que Wompi.
+          LAZEFORE_EVENTS_URL:
+            "https://lazefore.invalid/api/payments/events",
+          LAZEFORE_EVENTS_SECRET: "secreto_de_lazefore_simulado",
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
         },
       },

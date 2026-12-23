@@ -6,6 +6,8 @@ declare global {
     interface Env {
       TEST_MIGRATIONS: D1Migration[];
       WOMPI_EVENTS_SECRET: string;
+      LAZEFORE_EVENTS_URL: string;
+      LAZEFORE_EVENTS_SECRET: string;
     }
   }
 }

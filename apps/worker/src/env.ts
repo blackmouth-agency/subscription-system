@@ -14,6 +14,10 @@ export type Bindings = {
   WOMPI_PRIVATE_KEY?: string;
   WOMPI_EVENTS_SECRET?: string;
   WOMPI_CHECKOUT_URL?: string;
+  // Aviso de pago a Lazefore (#80): URL que recibe `charge.paid` y secreto
+  // de la firma (el mismo que `ECONOMIA_EVENTS_SECRET` de Lazefore).
+  LAZEFORE_EVENTS_URL?: string;
+  LAZEFORE_EVENTS_SECRET?: string;
 };
 
 type Message = { to: string; from: string; subject: string; text: string };
