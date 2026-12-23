@@ -7,7 +7,8 @@
     "test": "vitest run",
     "check": "wrangler types && tsc && tsc -p scripts",
     "db:migrate": "wrangler d1 migrations apply DB",
-    "admin:create": "node scripts/create-admin.ts"
+    "admin:create": "node scripts/create-admin.ts",
+    "serve:e2e": "wrangler d1 migrations apply DB --local --persist-to ../../e2e/.wrangler && wrangler dev --port 8788 --persist-to ../../e2e/.wrangler --var BETTER_AUTH_URL:http://localhost:8788 --var BETTER_AUTH_SECRET:secreto-solo-para-e2e-de-32-caracteres"
   },
   "dependencies": {
     "@hono/zod-validator": "0.9.1",

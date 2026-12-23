@@ -1,28 +1,101 @@
-import { expect, type Locator, type Page } from "@playwright/test";
-import { createClient } from "@supabase/supabase-js";
-import pg from "pg";
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import { createAdminSql } from "../../apps/worker/scripts/admin-sql.ts";
+import { baseURL } from "../playwright.config";
 
-const admin = createClient(process.env.API_URL!, process.env.SECRET_KEY!, {
-  auth: { persistSession: false, autoRefreshToken: false },
+export { expect };
+
+const newIp = () =>
+  `10.${[0, 0, 0].map(() => Math.floor(Math.random() * 256)).join(".")}`;
+
+// Cada prueba llega desde una IP distinta (`cf-connecting-ip`, que en local
+// manda el cliente): el rate limit de inicio de sesión cuenta por IP y las
+// pruebas no se frenan entre sí. Importar `test` de aquí, no de Playwright.
+export const test = base.extend<{ ip: string }>({
+  ip: async ({}, use) => use(newIp()),
+  extraHTTPHeaders: async ({ ip }, use) => use({ "cf-connecting-ip": ip }),
 });
 
-const password = "clave-de-prueba-123";
+export const password = "clave-de-prueba-123";
 
-// Crea una cuenta confirmada; con isAdmin, le da el rol por SQL directo.
-export async function createUser(isAdmin: boolean): Promise<string> {
-  const email = `e2e-${crypto.randomUUID()}@test.local`;
-  const { data } = await admin.auth.admin.createUser({
-    email,
-    password,
-    email_confirm: true,
+export const newEmail = (name = "e2e") =>
+  `${name}-${crypto.randomUUID()}@test.local`;
+
+// SQL contra la D1 local del Worker de las pruebas, como `wrangler d1
+// execute` en un ambiente real.
+function d1(sql: string) {
+  const worker = path.resolve(__dirname, "../../apps/worker");
+  execFileSync(
+    "npx",
+    [
+      "wrangler", "d1", "execute", "DB", "--local",
+      "--persist-to", path.resolve(__dirname, "../.wrangler"),
+      "--command", sql,
+    ],
+    { cwd: worker, stdio: "pipe" },
+  );
+}
+
+// Alta de un admin con el script SQL del Worker (sin contraseña).
+export function createAdmin(email: string) {
+  d1(createAdminSql({ email, name: "Admin" }));
+}
+
+type SentMail = { messageId: string; to: string[]; sentAt: string };
+
+// Último enlace que el Worker mandó a `email`. Los correos no salen: el
+// Worker local (`wrangler dev`) los guarda y los expone en su explorador.
+export async function lastLinkTo(email: string): Promise<string> {
+  const api = `${baseURL}/cdn-cgi/local/explorer/api/local/email/sending`;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const list = await (await fetch(`${api}?per_page=100`)).json();
+    const mail = (list.result as SentMail[])
+      .filter((m) => m.to.includes(email))
+      .sort((a, b) => b.sentAt.localeCompare(a.sentAt))[0];
+    if (mail) {
+      const id = encodeURIComponent(mail.messageId);
+      const detail = await (await fetch(`${api}?email_id=${id}`)).json();
+      const link = detail.result.text.match(/https?:\/\/\S+/)?.[0];
+      if (link) return link;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`No llegó el correo a ${email}`);
+}
+
+// Por HTTP, sin el portal: pide el enlace de recuperación y guarda
+// `password` con él, como haría el admin la primera vez.
+async function choosePassword(email: string) {
+  const headers = {
+    "content-type": "application/json",
+    origin: baseURL,
+    "cf-connecting-ip": newIp(),
+  };
+  await fetch(`${baseURL}/api/auth/request-password-reset`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ email, redirectTo: `${baseURL}/nueva-contrasena` }),
   });
-  if (isAdmin) {
-    const db = new pg.Client({ connectionString: process.env.DB_URL });
-    await db.connect();
-    await db.query("insert into public.admins (user_id) values ($1)", [
-      data.user!.id,
-    ]);
-    await db.end();
+  const link = await fetch(await lastLinkTo(email), { redirect: "manual" });
+  const token = new URL(link.headers.get("location")!).searchParams
+    .get("token");
+  await fetch(`${baseURL}/api/auth/reset-password`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ token, newPassword: password }),
+  });
+}
+
+// Cuenta lista para entrar con `password`. Sin `isAdmin`, se le quita el
+// rol después del alta: tiene sesión pero no acceso.
+export async function createUser(isAdmin: boolean): Promise<string> {
+  const email = newEmail();
+  createAdmin(email);
+  await choosePassword(email);
+  if (!isAdmin) {
+    d1(`delete from admins where user_id =
+      (select id from "user" where email = '${email}');`);
   }
   return email;
 }
