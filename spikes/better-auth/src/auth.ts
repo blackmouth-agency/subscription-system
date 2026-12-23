@@ -20,6 +20,14 @@ export function createAuth(env: Bindings, ctx: ExecutionContext) {
       enabled: true,
       requireEmailVerification: true,
       minPasswordLength: 8,
+      revokeSessionsOnPasswordReset: true,
+      async sendResetPassword({ user, url }) {
+        send(
+          user.email,
+          "Recupera tu clave",
+          `Abre este enlace para elegir una clave nueva:\n${url}`,
+        );
+      },
     },
     emailVerification: {
       sendOnSignUp: true,
