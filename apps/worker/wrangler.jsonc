@@ -22,6 +22,8 @@
     }
   ],
   "send_email": [{ "name": "EMAIL" }],
+  // Mensualidades del día: 05:00 UTC = 00:00 en Bogotá.
+  "triggers": { "crons": ["0 5 * * *"] },
   "vars": {
     "BETTER_AUTH_URL": "http://localhost:8787",
     "MAIL_FROM": "no-responder@economia.test"

@@ -24,7 +24,7 @@ export const newEmail = (name = "e2e") =>
 // execute` en un ambiente real, pero por la API de D1 del explorador local
 // de `wrangler dev`: corre en el mismo proceso que el Worker. Otro proceso
 // sobre el mismo SQLite (el CLI) choca con él (SQLITE_BUSY).
-async function d1(sql: string) {
+export async function d1(sql: string) {
   const api = `${baseURL}/cdn-cgi/local/explorer/api/d1/database`;
   const { result } = await (await fetch(api)).json();
   const id = result.find((db: { name: string }) => db.name === "DB").uuid;
@@ -33,6 +33,15 @@ async function d1(sql: string) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ sql }),
   });
+  if (!response.ok) throw new Error(await response.text());
+}
+
+// Dispara el Cron Trigger `cron` del Worker local, como lo haría Cloudflare
+// (endpoint de `wrangler dev`).
+export async function runCron(cron: string) {
+  const url = new URL(`${baseURL}/cdn-cgi/local/scheduled`);
+  url.searchParams.set("cron", cron);
+  const response = await fetch(url);
   if (!response.ok) throw new Error(await response.text());
 }
 

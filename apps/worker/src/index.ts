@@ -2,10 +2,13 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { createAuth } from "./auth.ts";
 import type { Bindings } from "./env.ts";
+import { bogotaDate } from "./shared/dates.ts";
+import { generateInstallments } from "./modules/subscriptions/installments.ts";
 import { clients } from "./modules/clients/routes.ts";
 import { me } from "./modules/me/routes.ts";
 import { partners } from "./modules/partners/routes.ts";
 import { products } from "./modules/products/routes.ts";
+import { subscriptions } from "./modules/subscriptions/routes.ts";
 
 const app = new Hono<{ Bindings: Bindings }>().basePath("/api");
 
@@ -31,6 +34,7 @@ app.route("/me", me);
 app.route("/products", products);
 app.route("/clients", clients);
 app.route("/partners", partners);
+app.route("/subscriptions", subscriptions);
 
 app.onError((err, c) => {
   if (err instanceof HTTPException) {
@@ -40,4 +44,19 @@ app.onError((err, c) => {
   return c.json({ message: "Error interno." }, 500);
 });
 
-export default app;
+// Cron Triggers (`triggers.crons` de wrangler.jsonc). 05:00 UTC = 00:00 en
+// Bogotá: las mensualidades del día; si una corrida falla, la siguiente
+// recupera.
+type Job = (env: Bindings, today: string) => Promise<void>;
+const crons: Record<string, Job> = {
+  "0 5 * * *": (env, today) => generateInstallments(env.DB, today),
+};
+
+export default {
+  fetch: app.fetch,
+  async scheduled(controller, env, _ctx) {
+    const job = crons[controller.cron];
+    if (!job) throw new Error(`Cron desconocido: ${controller.cron}`);
+    await job(env, bogotaDate(controller.scheduledTime));
+  },
+} satisfies ExportedHandler<Bindings>;

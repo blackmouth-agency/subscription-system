@@ -19,7 +19,7 @@ const toDb = (body: Row) =>
   Object.values(body).map((v) => (typeof v === "boolean" ? +v : v));
 
 // Un `check` de la tabla que zod dejó pasar: 400 como los de zod.
-async function write<T>(query: Promise<T>) {
+export async function write<T>(query: Promise<T>) {
   try {
     return await query;
   } catch (error) {

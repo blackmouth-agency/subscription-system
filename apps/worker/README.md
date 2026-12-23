@@ -61,6 +61,12 @@ el correo confirmado y el rol, sin contraseña: el admin la elige con
 `npm run db:migrate -w worker -- --local`; las pruebas las aplican solas
 (`test/apply-migrations.ts`). Remoto: las aplica el despliegue (abajo).
 
+**Cron Triggers.** `triggers.crons` de `wrangler.jsonc`; `scheduled` en
+`src/index.ts` despacha por expresión (`crons`) con el día de Bogotá de
+`scheduledTime`. `0 5 * * *` (00:00 en Bogotá) genera las Mensualidades
+(`src/modules/subscriptions/installments.ts`). Fechas de Bogotá en TS
+(`src/shared/dates.ts`), nunca `date('now')` de SQLite (UTC).
+
 **Dinero.** Ver ADR 0001: un `batch` por operación, condiciones de estado
 en las sentencias y `unique` para la idempotencia (`Idempotency-Key`).
 Cada flujo de dinero lleva pruebas de reintento, concurrencia y fallo a
@@ -108,7 +114,8 @@ ambientes sobran tras el corte (#81).
 
 - **Scripts (`node --test scripts/`).** Lo que corre en Node, p. ej. la
   configuración de despliegue. `npm run test` corre ambas.
-- **HTTP (vitest).** Hablan con el Worker por `worker.fetch`
+- **HTTP (vitest).** Hablan con el Worker por `worker.fetch` (y los crons
+  por `worker.scheduled` con `createScheduledController`)
   (`test/helpers.ts`: `call`, `mailbox`, `signedInAdmin`). El correo es un
   doble del binding `EMAIL` que guarda en memoria. SQL directo solo para lo
   que en la realidad también es SQL (alta de admin, roles) o para sembrar
@@ -119,7 +126,8 @@ ambientes sobran tras el corte (#81).
   `e2e/tests/helpers.ts` (pone una IP por prueba). `createUser(isAdmin)`
   da de alta por el script y elige la contraseña por el enlace;
   `lastLinkTo(correo)` lee el correo capturado por `wrangler dev` (su
-  explorador local). El SQL de las pruebas va por la API de D1 de ese
+  explorador local) y `runCron(expresión)` dispara un Cron Trigger
+  (`/cdn-cgi/local/scheduled`). El SQL de las pruebas va por la API de D1 de ese
   mismo explorador, no por `wrangler d1 execute`: otro proceso sobre el
   SQLite local choca con el Worker (SQLITE_BUSY). Las specs de Supabase sin portar están en
   `testIgnore` de `e2e/playwright.config.ts`: cada ticket activa las suyas.
