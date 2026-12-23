@@ -52,6 +52,13 @@ export function createAuth(env: Bindings, ctx: ExecutionContext) {
       "/api-key/verify",
       "/api-key/delete-all-expired-api-keys",
     ],
+    // En memoria no sirve: cada isolate tendría su propio contador. En D1
+    // lo comparten todas las instancias (una escritura por petición).
+    rateLimit: {
+      enabled: true,
+      storage: "database",
+      customRules: { "/sign-in/email": { window: 60, max: 5 } },
+    },
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
   });
 }
