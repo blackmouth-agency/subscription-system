@@ -22,5 +22,9 @@ export default defineConfig(async () => ({
       zod: fileURLToPath(new URL("./node_modules/zod", import.meta.url)),
     },
   },
-  test: { setupFiles: ["./test/apply-migrations.ts"] },
+  test: { setupFiles: [
+      "./test/apply-migrations.ts",
+      "./test/record-d1-meta.ts",
+    ],
+ },
 }));
