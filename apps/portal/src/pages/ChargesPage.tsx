@@ -12,6 +12,8 @@ import ChargeTotals, {
 } from "../design/organisms/ChargeTotals";
 import ChargesTable from "../design/organisms/ChargesTable";
 import ChargesToolbar from "../design/organisms/ChargesToolbar";
+import FailedNoticesModal from "../design/organisms/FailedNoticesModal";
+import ActionAlert from "../design/molecules/ActionAlert";
 import PaginationFooter from "../design/organisms/PaginationFooter";
 import StatePanel from "../design/organisms/StatePanel";
 import CollectionsTemplate from "../design/templates/CollectionsTemplate";
@@ -20,6 +22,7 @@ import type {
   ChargeAttempt,
   ChargeFilters,
   ChargeLink,
+  FailedNotification,
 } from "../design/types";
 
 // La API filtra, ordena, pagina y suma; aquí solo se pide y se pinta.
@@ -99,6 +102,22 @@ const toActivity = (d: ActivityResponse): ChargeActivity => ({
   })),
 });
 
+type NotificationRow = {
+  id: string;
+  external_order_id: string;
+  amount: number;
+  last_error: string | null;
+  failed_at: string;
+};
+
+const toFailed = (n: NotificationRow): FailedNotification => ({
+  id: n.id,
+  orderId: n.external_order_id,
+  amount: n.amount,
+  error: n.last_error,
+  failedAt: n.failed_at,
+});
+
 const searchDelay = 300;
 
 type Loaded =
@@ -122,6 +141,8 @@ export default function ChargesPage() {
   const [size, setSize] = useState(10);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [open, setOpen] = useState<Charge>();
+  const [failed, setFailed] = useState<FailedNotification[]>([]);
+  const [failedOpen, setFailedOpen] = useState(false);
   const [activity, setActivity] = useState<ChargeActivity>({
     state: "loading",
   });
@@ -175,6 +196,19 @@ export default function ChargesPage() {
       });
     return () => controller.abort();
   }, [filters, search, page, pageSize, version]);
+
+  // Avisos a Lazefore que ya no se reintentan: el admin debe enterarse.
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .get<{ rows: NotificationRow[] }>("/charge-notifications", {
+        params: { status: "failed" },
+        signal: controller.signal,
+      })
+      .then(({ data: d }) => setFailed(d.rows.map(toFailed)))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [version]);
 
   const retry = () => {
     setData({ state: "loading" });
@@ -298,6 +332,22 @@ export default function ChargesPage() {
   return (
     <CollectionsTemplate
       title="Cobros únicos"
+      notice={
+        failed.length > 0 && (
+          <ActionAlert
+            destructive
+            message={
+              failed.length === 1
+                ? "1 aviso de pago a Lazefore falló."
+                : `${failed.length} avisos de pago a Lazefore fallaron.`
+            }
+            action={{
+              label: "Ver avisos",
+              onClick: () => setFailedOpen(true),
+            }}
+          />
+        )
+      }
       totals={
         data.state === "error" ? undefined : (
           <ChargeTotals
@@ -314,6 +364,11 @@ export default function ChargesPage() {
         matches={matches}
         onChange={changeFilters}
         onClose={() => setFiltersOpen(false)}
+      />
+      <FailedNoticesModal
+        open={failedOpen}
+        rows={failed}
+        onClose={() => setFailedOpen(false)}
       />
       <ChargeActivityModal
         charge={open}

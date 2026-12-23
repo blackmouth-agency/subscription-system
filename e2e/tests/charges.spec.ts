@@ -170,6 +170,16 @@ test("el pago llega a Lazefore firmado; un rechazo lo ve el admin", async ({
     last_error: "HTTP 409",
     next_attempt_at: null,
   });
+
+  // En el portal: aviso en Cobros únicos y la lista de los fallidos.
+  await page.getByRole("link", { name: "Cobros únicos" }).click();
+  await expect(page.getByText(/avisos? de pago a Lazefore fall/))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Ver avisos" }).click();
+  const dialog = page.getByRole("dialog", { name: "Avisos fallidos" });
+  const row = dialog.getByRole("row", { name: new RegExp(rejected) });
+  await expect(row).toContainText("$ 25.000");
+  await expect(row).toContainText("HTTP 409");
 });
 
 test("una clave inválida o revocada recibe 401", async ({ request }) => {
