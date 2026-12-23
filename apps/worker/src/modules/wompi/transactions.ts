@@ -3,7 +3,9 @@
 // sentencias condicionales que reemplaza a `receive_wompi_event` /
 // `apply_charge_transaction` (plpgsql con `for update`):
 // 1. Guarda el evento si es nuevo (`unique (transaction_id, status)`): un
-//    reintento o dos envíos a la vez no hacen nada más.
+//    reintento o dos envíos a la vez no hacen nada más. Uno ya guardado
+//    sin cobro (llegó antes de conocer el enlace) toma el id de este y su
+//    cobro si ahora existe: cuenta como nuevo y se aplica.
 // 2. Registra el intento (uno por transacción) o avanza su estado; un
 //    estado que llega tarde (de menor orden) no lo hace retroceder.
 // 3. Si el intento avanzó con este evento:
@@ -88,7 +90,10 @@ export async function recordTransaction(
     statement(`insert into wompi_events (id, event, transaction_id, status,
         payment_link_id, charge_id, payload, origin)
       values (?1, ?2, ?3, ?4, ?5, ${chargeId}, ?6, ?7)
-      on conflict (transaction_id, status) do nothing`),
+      on conflict (transaction_id, status) do update
+        set id = excluded.id, charge_id = excluded.charge_id
+        where wompi_events.charge_id is null
+          and excluded.charge_id is not null`),
     statement(`insert into charge_attempts (id, charge_id, charge_link_id,
         wompi_transaction_id, status, amount_in_cents, currency,
         payment_method_type, reference, wompi_created_at)

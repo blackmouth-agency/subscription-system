@@ -203,6 +203,39 @@ describe("conciliar ahora", () => {
       .toEqual({ status: "paid", review_reason: null });
   });
 
+  // Mejora frente a Supabase: el evento guardado sin destino no cuenta como
+  // duplicado; si el destino ya existe, la conciliación lo aplica.
+  it("un evento guardado sin destino se aplica cuando el destino existe", async () => {
+    const charge = await newCharge();
+    const tx = charge.tx();
+    const { url } = (await env.DB.prepare(
+      "select url from charge_links where wompi_link_id = ?1",
+    ).bind(charge.linkId).first<{ url: string }>())!;
+    // El webhook llega mientras el enlace sigue en `creating`, sin su id de
+    // Wompi (p. ej. una reserva abandonada que Wompi sí creó).
+    await env.DB.prepare(`update charge_links set status = 'creating',
+        wompi_link_id = null, url = null where charge_id = ?1`)
+      .bind(charge.id).run();
+    await receivedByWebhook(tx);
+    expect((await eventsOf(tx.id)).map((e) => e.charge_id)).toEqual([null]);
+    expect((await chargeOf(charge.id))!.status).toBe("pending");
+    await env.DB.prepare(`update charge_links set status = 'active',
+        wompi_link_id = ?2, url = ?3 where charge_id = ?1`)
+      .bind(charge.id, charge.linkId, url).run();
+
+    wompi.transactions = [tx];
+    const admin = await asAdmin();
+    expect(await (await admin.reconcile()).json())
+      .toMatchObject({ recovered: 1, duplicates: 0 });
+    expect(await (await admin.reconcile()).json())
+      .toMatchObject({ recovered: 0, duplicates: 1 });
+    expect((await eventsOf(tx.id)).map((e) => e.charge_id))
+      .toEqual([charge.id]);
+    expect(await attemptsOf(charge.id)).toHaveLength(1);
+    expect(await chargeOf(charge.id))
+      .toEqual({ status: "paid", review_reason: null });
+  });
+
   it("sin destino conocido o con un formato raro no se guarda", async () => {
     const charge = await newCharge();
     const txs = [
