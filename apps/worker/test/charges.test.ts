@@ -248,6 +248,48 @@ describe("enlace de pago", () => {
       .toEqual(["failed", "active"]);
   });
 
+  // Lazefore reintenta el pago de un pedido con la misma clave.
+  it("tras un pago rechazado o anulado, la misma clave da un enlace para reintentar", async () => {
+    const lazefore = await asLazefore();
+    // DECLINED y ERROR: Wompi sigue aceptando el enlace de un solo uso hasta
+    // un pago aprobado, así que se entrega el mismo mientras esté vigente.
+    for (const status of ["DECLINED", "ERROR"]) {
+      const key = crypto.randomUUID();
+      const body = order();
+      const first = await (await lazefore.post(body, key)).json<ChargeBody>();
+      const linkId = first.link!.url.split("/").pop()!;
+      await wompiEvent(transaction(linkId, 1500, { status }));
+
+      const res = await lazefore.post(body, key);
+      expect(res.status).toBe(200);
+      const retry = await res.json<ChargeBody>();
+      expect(retry.status).toBe("pending");
+      expect(retry.link).toEqual(first.link);
+    }
+    expect(wompi.created()).toHaveLength(2);
+
+    // VOIDED del pago: el enlace pagado ya no sirve; se crea uno nuevo.
+    const key = crypto.randomUUID();
+    const body = order();
+    const first = await (await lazefore.post(body, key)).json<ChargeBody>();
+    const paid = transaction(first.link!.url.split("/").pop()!, 1500);
+    await wompiEvent(paid);
+    // Pagado: sin enlace.
+    expect((await (await lazefore.get(first.id)).json<ChargeBody>()).link)
+      .toBeNull();
+    await wompiEvent({ ...paid, status: "VOIDED" });
+
+    const res = await lazefore.post(body, key);
+    expect(res.status).toBe(200);
+    const retry = await res.json<ChargeBody>();
+    expect(retry.status).toBe("pending");
+    expect(retry.link).not.toBeNull();
+    expect(retry.link!.url).not.toBe(first.link!.url);
+    expect(wompi.created()).toHaveLength(4);
+    // El pagado ya lo desactivó Wompi: no se vuelve a pedir.
+    expect(wompi.deactivated()).toEqual([]);
+  });
+
   it("dos solicitudes a la vez dejan un cobro y un enlace", async () => {
     const lazefore = await asLazefore();
     const body = order();
