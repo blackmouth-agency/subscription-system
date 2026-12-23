@@ -646,8 +646,19 @@ describe("quién crea y consulta", () => {
     const read = await admin.api(`/charges/${charge.id}`);
     expect(read.status).toBe(200);
     expect(await read.json()).toEqual(charge);
-    // Lazefore también lo ve.
-    expect((await (await asLazefore()).get(charge.id)).status).toBe(200);
+    // Una clave de API solo ve los cobros que creó ella.
+    expect((await (await asLazefore()).get(charge.id)).status).toBe(404);
+  });
+
+  it("una clave de API no ve los cobros de otra: 404", async () => {
+    const owner = await asLazefore();
+    const { id } = await (
+      await owner.post(order(), crypto.randomUUID())
+    ).json<{ id: string }>();
+    expect((await owner.get(id)).status).toBe(200);
+    const other = await (await asLazefore()).get(id);
+    expect(other.status).toBe(404);
+    expect(await other.json()).toEqual({ message: "Cobro no encontrado" });
   });
 
   it("sin el rol admin: 403 al crear y al consultar", async () => {

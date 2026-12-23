@@ -47,15 +47,16 @@ const notFound = () =>
 export const fold = (text: string) =>
   text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-async function readCharge(db: D1Database, id: string) {
+// Con `apiKeyId`, solo si lo creó esa clave de API (si no, 404).
+async function readCharge(db: D1Database, id: string, apiKeyId?: string) {
   const row = await db
     .prepare(`select c.id, c.source, c.external_order_id, c.concept,
         c.amount, c.currency, c.status, c.review_reason, c.created_at,
         cl.name as client_name, cl.email as client_email,
         cl.type as client_type, ${currentLinkSql} as link
       from charges c join clients cl on cl.id = c.client_id
-      where c.id = ?1`)
-    .bind(id)
+      where c.id = ?1 and (?2 is null or c.created_by_api_key = ?2)`)
+    .bind(id, apiKeyId ?? null)
     .first<Record<string, string | number | null>>();
   if (!row) throw notFound();
   const { client_name, client_email, client_type, link, ...charge } = row;
@@ -169,10 +170,10 @@ async function allowedRedirect(db: D1Database, body: CreateCharge) {
   return row !== null;
 }
 
-// Detalle: Lazefore consulta sus cobros y el admin los ve.
+// Detalle: una clave de API consulta los cobros que creó; el admin, todos.
 const read = factory.createMiddleware(async (c, next) => {
   const { id } = c.req.valid("param" as never) as { id: string };
-  c.set("charge", await readCharge(c.env.DB, id));
+  c.set("charge", await readCharge(c.env.DB, id, c.var.apiKey?.id));
   await next();
 });
 

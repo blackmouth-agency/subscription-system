@@ -52,7 +52,8 @@ Lazefore no inicia sesión: cada petición lleva `x-api-key`.
 - `GET /api/charges/:id`: `{ id, source, external_order_id, concept, amount,
   currency, status, review_reason, created_at, link, client }`. `link` es
   `{ id, url, expires_at }` o `null` si no hay uno sin vencer o el cobro ya no
-  está `pending`. El GET no renueva: renueva el siguiente POST.
+  está `pending`. El GET no renueva: renueva el siguiente POST. Con
+  `x-api-key` solo ve los cobros que creó esa clave; los demás dan 404.
 - Un cobro por pedido (`unique (source, external_order_id)`). El enlace de
   Wompi es de uso único y vence a las 2 h; el POST siguiente renueva el
   vencido. Tras un `DECLINED` o `ERROR` devuelve el mismo enlace mientras no
