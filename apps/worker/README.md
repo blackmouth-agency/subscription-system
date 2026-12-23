@@ -72,6 +72,18 @@ en las sentencias y `unique` para la idempotencia (`Idempotency-Key`).
 Cada flujo de dinero lleva pruebas de reintento, concurrencia y fallo a
 mitad (patrones en `spikes/d1-local`).
 
+**Pagos y cobranza.** `POST /api/subscriptions/:id/payments` (admin, con
+`Idempotency-Key`) paga las mensualidades más antiguas si el importe es
+exactamente su suma, congela el Reparto y, si la suscripción seguía
+`pending`, la activa (`src/modules/payments/service.ts`). Lee antes del
+`batch`; el insert del pago revalida lo leído (Acuerdo y mensualidades
+cubiertas) y lo demás solo se aplica si ese pago quedó. Si otro cambio se
+cruzó, vuelve a leer y decidir (hasta 5 veces; luego 409 «Inténtalo de
+nuevo.»). Lectura de cobros en `/api/installments` (lista, `/map`,
+`/payable`, `/options`) y aviso en `/api/subscriptions/:id/reminder`
+(`src/modules/collections/`). La búsqueda sin acentos pliega el nombre
+en SQL (`src/shared/search.ts`).
+
 ## Despliegue
 
 GitHub Actions (`.github/workflows/`), sin Docker ni Supabase:
