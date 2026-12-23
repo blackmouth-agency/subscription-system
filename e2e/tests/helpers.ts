@@ -24,7 +24,7 @@ export const newEmail = (name = "e2e") =>
 // execute` en un ambiente real, pero por la API de D1 del explorador local
 // de `wrangler dev`: corre en el mismo proceso que el Worker. Otro proceso
 // sobre el mismo SQLite (el CLI) choca con él (SQLITE_BUSY).
-async function d1(sql: string) {
+export async function d1(sql: string) {
   const api = `${baseURL}/cdn-cgi/local/explorer/api/d1/database`;
   const { result } = await (await fetch(api)).json();
   const id = result.find((db: { name: string }) => db.name === "DB").uuid;
