@@ -93,6 +93,29 @@ intentos).
   mismo registro: recuperan lo que no llegó por el webhook sin duplicar.
   502 si Wompi falla.
 
+**Aviso de pago a Lazefore (`src/modules/charge-notifications/`).**
+- Cuando un cobro de Lazefore pasa a `paid` (webhook o conciliación), el
+  mismo `batch` de `transactions.ts` deja un aviso en
+  `charge_notifications`: uno por pago (`unique charge_attempt_id`); volver
+  a pagar tras un VOIDED deja otro. Revisión, rechazos y anulaciones no
+  avisan.
+- Evento (el contrato de `docs/lazefore.md`, sin cambios): `{ id, type:
+  "charge.paid", created_at, data: { charge_id, source, external_order_id,
+  amount, currency } }`; `id` es el del aviso. Firma
+  `x-economia-signature: t=<segundos>,v1=<HMAC-SHA256 hex de "<t>.<cuerpo>">`
+  con `LAZEFORE_EVENTS_SECRET`, nueva en cada intento.
+- El Cron Trigger `* * * * *` (`dispatch.ts`) reclama hasta 50 avisos que
+  tocan en una sola sentencia (cuenta el intento y fija el siguiente: dos
+  corridas no envían el mismo), los manda a `LAZEFORE_EVENTS_URL` y anota
+  el resultado. Recibido = 2xx en menos de 10 s. 404 o 409 = falla
+  definitiva (`failed_at`), no se reintenta. Otro error: reintento a los
+  1, 2, 4… minutos, hasta una vez por hora, sin límite. Si no se pudo
+  anotar la entrega, se reenvía con el mismo `id` (Lazefore lo procesa
+  una vez). Sin URL o secreto, el cron falla sin reclamar nada.
+- `GET /api/charge-notifications?status=pending|delivered|failed` (admin):
+  los 100 más recientes con su pedido, intentos y último error. Resolver un
+  fallido es a mano, con Lazefore.
+
 **Auth.** Better Auth atiende solo las rutas listadas en `authRoutes`
 (`src/index.ts`); el resto, registro incluido, da 404. Sin registro
 público. Rate limit en D1 (`storage: "database"`), por IP
@@ -114,7 +137,8 @@ el correo confirmado y el rol, sin contraseña: el admin la elige con
 `src/index.ts` despacha por expresión (`crons`) con el día de Bogotá de
 `scheduledTime`. `0 5 * * *` (00:00 en Bogotá) genera las Mensualidades
 (`src/modules/subscriptions/installments.ts`); `0 6 * * *` (01:00) concilia
-con Wompi (`src/modules/wompi/reconcile.ts`). Fechas de Bogotá en TS
+con Wompi (`src/modules/wompi/reconcile.ts`); `* * * * *` envía los avisos
+de pago a Lazefore (`src/modules/charge-notifications/dispatch.ts`). Fechas de Bogotá en TS
 (`src/shared/dates.ts`), nunca `date('now')` de SQLite (UTC).
 
 **Dinero.** Ver ADR 0001: un `batch` por operación, condiciones de estado
@@ -164,10 +188,12 @@ repo:
 | `BETTER_AUTH_URL` | Variable | URL pública del Worker (portal y `/api`), p. ej. `https://economia-dev.<subdominio>.workers.dev` |
 | `MAIL_FROM` | Variable | Remitente de los correos; su dominio, dado de alta en Email Service |
 | `WOMPI_API_URL` | Variable | `https://sandbox.wompi.co/v1` o, en producción, `https://production.wompi.co/v1` |
+| `LAZEFORE_EVENTS_URL` | Variable | Donde Lazefore recibe los avisos de pago, p. ej. `https://panel.te-invitamos.link/api/payments/events` |
 | `CLOUDFLARE_API_TOKEN` | Secreto | Token con Workers Scripts: Edit y D1: Edit en esa cuenta |
 | `BETTER_AUTH_SECRET` | Secreto | 32+ caracteres al azar (`openssl rand -base64 32`), distinto por ambiente |
 | `WOMPI_PRIVATE_KEY` | Secreto | Llave privada de Wompi (`prv_test_…` o `prv_prod_…`) |
 | `WOMPI_EVENTS_SECRET` | Secreto | Secreto de eventos de Wompi (firma del webhook) |
+| `LAZEFORE_EVENTS_SECRET` | Secreto | Firma de los avisos de pago; el mismo que `ECONOMIA_EVENTS_SECRET` de Lazefore |
 
 Los secretos se suben con cada versión (`--secrets-file`, archivo temporal
 del runner); `wrangler.deploy.json` los declara en `secrets.required`. Se recomienda que `production` pida aprobación
@@ -189,7 +215,9 @@ ambientes sobran tras el corte (#81).
   entren a D1 a la vez; fallo a mitad: un trigger temporal que aborta un
   paso del `batch` (ver `test/charges.test.ts`). Wompi nunca se llama:
   `test/wompi.ts` reemplaza `fetch` por un Wompi simulado y firma eventos
-  con el secreto de prueba.
+  con el secreto de prueba. Lazefore tampoco: `test/lazefore.ts` recibe
+  los avisos en `LAZEFORE_EVENTS_URL=https://lazefore.invalid/…` y
+  responde el estado que pida la prueba.
 - **Playwright (`e2e/`).** `npm run serve:e2e -w worker` levanta el Worker
   en :8788 con D1 propia en `e2e/.wrangler`. Importar `test` de
   `e2e/tests/helpers.ts` (pone una IP por prueba). `createUser(isAdmin)`
@@ -201,4 +229,6 @@ ambientes sobran tras el corte (#81).
   SQLite local choca con el Worker (SQLITE_BUSY). Wompi es
   `e2e/fake-wompi.ts` (:8790, lo levanta Playwright): `sendWompiEvent`
   firma un aviso al webhook y `addWompiTransaction` deja una transacción
-  que solo la conciliación ve.
+  que solo la conciliación ve. Lazefore es `e2e/fake-lazefore.ts` (:8791):
+  `lazeforeDeliveries(pedido)` lee los avisos recibidos y
+  `lazeforeResponds(pedido, estado)` fija su respuesta.
