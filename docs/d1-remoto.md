@@ -251,17 +251,24 @@ F11). Si se elige Workers Paid solo para el ensayo: $5 (un mes).
   servicio, revocar el token de API, quitar el binding `remote: true` del
   spike. Evidencia: listado de Workers y D1 de la cuenta sin `*-ensayo`.
 
-## 6. Datos faltantes
+## 6. Decisiones (2026-12-22)
 
-- Plan de Supabase de la organización y número de proyectos activos; si
-  hay PITR u otros add-ons.
-- Cuenta de Cloudflare del portal: plan (Free/Paid) y si se acepta una
-  cuenta aparte para el ensayo.
-- Volumen real: Pagos/mes, eventos de Wompi por Pago, usuarios del portal.
-- Responsable del ensayo y quién aprueba el presupuesto.
+- Volumen de referencia: 100 Pagos/mes. Supabase: se supone Pro con 2
+  proyectos y sin PITR, así que el ahorro esperado es de unos $30/mes.
+- Se sigue con la migración por unificar la operación, no por el ahorro;
+  se reevalúa antes de portar Economía.
+- Producción en Workers Paid ($5/mes).
+- Fase A aprobada en una cuenta de Cloudflare aparte, en Free, con
+  presupuesto de $0 a $5. El dueño de la cuenta crea la cuenta y el token y
+  retira los recursos; el agente prepara la configuración y los scripts.
+  La fase B requiere otra aprobación tras revisar A.
+- Auth: Better Auth en el Worker; correo con Cloudflare Email Service
+  (Resend Free si el beta preocupa). Antes del puerto, un spike corto
+  medirá la CPU real del registro y el inicio de sesión.
+- Lazefore pasa a una clave de API en vez de usuario y clave.
+- Arranque limpio: no se migran usuarios ni hashes bcrypt.
 
-## 7. Aprobación pedida
+## 7. Datos que siguen faltando
 
-- Alcance: fase A; fase B solo tras revisar A.
-- Presupuesto: $0 con cuenta Free aparte, o $5 si se elige Workers Paid.
-- Retirada de todos los recursos al cerrar la ventana, pase o no.
+- Plan real de Supabase y de la cuenta de Cloudflare del portal.
+- Eventos de Wompi por Pago y usuarios del portal (se usan S2 y S6).
