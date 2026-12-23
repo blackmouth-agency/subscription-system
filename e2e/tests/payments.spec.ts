@@ -1,4 +1,13 @@
-import { createUser, d1, expect, signInAt, test } from "./helpers";
+import { createApiKeySql } from "../../apps/worker/scripts/api-key-sql.ts";
+import {
+  addWompiTransaction,
+  createUser,
+  d1,
+  expect,
+  signInAt,
+  test,
+  wompiTransaction,
+} from "./helpers";
 
 // Cliente, producto y suscripción nuevos con una mensualidad pendiente que
 // vence en `due` (fecha fija: el Cron Trigger solo genera hasta hoy).
@@ -150,8 +159,39 @@ test("una cuenta sin el rol ve sin acceso en cobros", async ({ page }) => {
   await expect(page.getByText("Sin acceso")).toBeVisible();
 });
 
-// La API de conciliación (LACRE-7) se prueba en Deno contra un Wompi simulado;
-// aquí se simula su respuesta para ver el botón y los avisos.
+// Un pago por el enlace cuyo aviso no llegó: «Conciliar ahora» lo trae de
+// Wompi (simulado) y el cobro queda pagado. Otras pruebas en paralelo
+// pueden conciliarlo antes, así que no se mira cuántas recuperó.
+test("conciliar ahora recupera un pago sin aviso de Wompi", async ({
+  page,
+  request,
+}) => {
+  const { key: apiKey, sql } = await createApiKeySql({ name: "Lazefore e2e" });
+  await d1(sql);
+  const order = `pedido-${crypto.randomUUID()}`;
+  const res = await request.post("/api/charges", {
+    headers: { "x-api-key": apiKey, "idempotency-key": crypto.randomUUID() },
+    data: {
+      source: "lazefore",
+      external_order_id: order,
+      concept: "Sello conciliado",
+      amount: 30000,
+      client: { name: "Ana", email: `${order}@test.local`, type: "natural" },
+    },
+  });
+  const charge = await res.json();
+  await addWompiTransaction(wompiTransaction(charge.link.url, 30000));
+
+  await signInAt(page, await createUser(true), "/admin/payments");
+  await page.getByRole("button", { name: "Conciliar ahora" }).click();
+  await expect(page.getByText(/^Conciliamos con Wompi/)).toBeVisible();
+  const read = await request.get(`/api/charges/${charge.id}`, {
+    headers: { "x-api-key": apiKey },
+  });
+  expect((await read.json()).status).toBe("paid");
+});
+
+// Los avisos exactos y el error: aquí se simula la respuesta de la API.
 test("el admin concilia con Wompi desde Cobros", async ({ page }) => {
   const bodies: unknown[] = [];
   let fail = false;

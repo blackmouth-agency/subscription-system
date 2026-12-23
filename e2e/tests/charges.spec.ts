@@ -1,11 +1,19 @@
 import type { APIRequestContext } from "@playwright/test";
 import { createApiKeySql, keyHash } from "../../apps/worker/scripts/api-key-sql.ts";
-import { createUser, d1, expect, signInAt, test } from "./helpers";
+import {
+  createUser,
+  d1,
+  expect,
+  sendWompiEvent,
+  signInAt,
+  test,
+  wompiTransaction,
+} from "./helpers";
 
 // Los cobros únicos los crea Lazefore por la API con su clave (`x-api-key`):
 // aquí también, con una clave dada de alta por SQL y un pedido propio para
-// aislarlos en la base compartida. Pagar llega con Wompi (#78): el estado
-// «en revisión» se fija por SQL.
+// aislarlos en la base compartida. El enlace lo crea Wompi simulado
+// (fake-wompi.ts) y los pagos llegan por su webhook firmado.
 async function newApiKey() {
   const { key, sql } = await createApiKeySql({ name: "Lazefore e2e" });
   await d1(sql);
@@ -30,12 +38,26 @@ function postCharge(
   });
 }
 
+// Un cobro con historia: un rechazo en su primer enlace, que vence y se
+// renueva; en el nuevo, un pago por otro importe lo deja en revisión.
 async function seedCharge(request: APIRequestContext, order: string) {
-  const res = await postCharge(request, await newApiKey(), order);
+  const apiKey = await newApiKey();
+  const key = crypto.randomUUID();
+  const res = await postCharge(request, apiKey, order, key);
   expect(res.status()).toBe(201);
-  const { id } = await res.json();
-  await d1(`update charges set status = 'review',
-    review_reason = 'amount_mismatch' where id = '${id}';`);
+  const first = await res.json();
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  await sendWompiEvent(wompiTransaction(first.link.url, 25000, {
+    status: "DECLINED",
+    created_at: ago(60_000),
+  }));
+  await d1(`update charge_links set expires_at =
+      strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 minute')
+    where charge_id = '${first.id}';`);
+  const renewed = await (await postCharge(request, apiKey, order, key)).json();
+  await sendWompiEvent(wompiTransaction(renewed.link.url, 20000, {
+    created_at: ago(10_000),
+  }));
 }
 
 test("Lazefore crea un cobro con su clave; repetir da el mismo", async ({
@@ -49,6 +71,7 @@ test("Lazefore crea un cobro con su clave; repetir da el mismo", async ({
   expect(created.status()).toBe(201);
   const charge = await created.json();
   expect(charge).toMatchObject({ external_order_id: order, status: "pending" });
+  expect(charge.link.url).toMatch(/^https:\/\/checkout\.wompi\.co\/l\/test_/);
 
   const again = await postCharge(request, apiKey, order, key);
   expect(again.status()).toBe(200);
@@ -57,6 +80,32 @@ test("Lazefore crea un cobro con su clave; repetir da el mismo", async ({
     headers: { "x-api-key": apiKey },
   });
   expect(await read.json()).toEqual(charge);
+});
+
+test("el pago por el enlace deja el cobro pagado una sola vez", async ({
+  request,
+}) => {
+  const apiKey = await newApiKey();
+  const order = `pedido-${crypto.randomUUID()}`;
+  const charge = await (await postCharge(request, apiKey, order)).json();
+  const tx = wompiTransaction(charge.link.url, 25000);
+  // Wompi reintenta el aviso: el segundo no cambia nada.
+  await sendWompiEvent(tx);
+  await sendWompiEvent(tx);
+  const read = await request.get(`/api/charges/${charge.id}`, {
+    headers: { "x-api-key": apiKey },
+  });
+  expect(await read.json()).toMatchObject({ status: "paid", link: null });
+
+  // Otro pago aprobado del mismo cobro: queda en revisión por doble pago.
+  await sendWompiEvent(wompiTransaction(charge.link.url, 25000));
+  const again = await request.get(`/api/charges/${charge.id}`, {
+    headers: { "x-api-key": apiKey },
+  });
+  expect(await again.json()).toMatchObject({
+    status: "review",
+    review_reason: "double_payment",
+  });
 });
 
 test("una clave inválida o revocada recibe 401", async ({ request }) => {
@@ -104,9 +153,15 @@ test("el admin ve los cobros únicos y el detalle de uno", async ({
   await expect(dialog).toContainText("Ana Pérez");
   await expect(dialog).toContainText(`${order}@test.local`);
   await expect(dialog).toContainText("Natural");
-  // Enlaces e intentos llegan con Wompi (#78).
-  await expect(dialog).toContainText("Sin enlaces de pago");
-  await expect(dialog).toContainText("Sin intentos de pago");
+  const links = dialog.getByRole("list", { name: "Enlaces de pago" });
+  await expect(links.getByRole("listitem")).toHaveCount(2);
+  await expect(links.getByRole("listitem").nth(0)).toContainText("Vencido");
+  await expect(links.getByRole("listitem").nth(1)).toContainText("Vigente");
+  const attempts = dialog.getByRole("table", { name: "Intentos de pago" });
+  await expect(attempts.getByRole("row").nth(1)).toContainText("Rechazado");
+  await expect(attempts.getByRole("row").nth(1)).toContainText("$ 25.000");
+  await expect(attempts.getByRole("row").nth(2)).toContainText("Aprobado");
+  await expect(attempts.getByRole("row").nth(2)).toContainText("$ 20.000");
 });
 
 test("el admin filtra los cobros únicos", async ({ page, request }) => {

@@ -1,5 +1,6 @@
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
 import { createAdminSql } from "../../apps/worker/scripts/admin-sql.ts";
+import { wompiChecksum } from "../../apps/worker/src/shared/wompi.ts";
 import { baseURL } from "../playwright.config";
 
 export { expect };
@@ -187,4 +188,73 @@ export async function addSubscription(
   await pick(page, "Cliente", client);
   await pick(page, "Producto", product);
   await submitModal(page, "Crear suscripción");
+}
+
+// Wompi en las pruebas: el simulado de fake-wompi.ts y el secreto de
+// eventos con que `serve:e2e` levanta el Worker.
+const fakeWompiUrl = "http://localhost:8790";
+const wompiEventsSecret = "test_events_e2e";
+
+export type WompiTransaction = {
+  id: string;
+  status: string;
+  amount_in_cents: number;
+  currency: string;
+  payment_link_id: string;
+  reference: string;
+  payment_method_type: string;
+  created_at: string;
+};
+
+// Transacción de Wompi sobre el enlace `url` de un cobro.
+export const wompiTransaction = (
+  url: string,
+  amount: number,
+  overrides: Partial<WompiTransaction> = {},
+): WompiTransaction => ({
+  id: `e2e-${crypto.randomUUID()}`,
+  status: "APPROVED",
+  amount_in_cents: amount * 100,
+  currency: "COP",
+  payment_link_id: url.split("/").pop()!,
+  reference: `ref-${crypto.randomUUID()}`,
+  payment_method_type: "CARD",
+  created_at: new Date().toISOString(),
+  ...overrides,
+});
+
+// Wompi avisa el resultado de una transacción al webhook del Worker, firmado
+// como lo hace Wompi.
+export async function sendWompiEvent(tx: WompiTransaction) {
+  const event = {
+    event: "transaction.updated",
+    data: { transaction: tx },
+    environment: "test",
+    signature: {
+      properties: [
+        "transaction.id",
+        "transaction.status",
+        "transaction.amount_in_cents",
+      ],
+      checksum: "",
+    },
+    timestamp: Math.floor(Date.now() / 1000),
+  };
+  event.signature.checksum = await wompiChecksum(event, wompiEventsSecret);
+  const response = await fetch(`${baseURL}/api/wompi/events`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": newIp() },
+    body: JSON.stringify(event),
+  });
+  if (!response.ok) throw new Error(await response.text());
+}
+
+// Una transacción que el webhook no avisó: solo la conciliación la verá.
+export async function addWompiTransaction(tx: WompiTransaction) {
+  const response = await fetch(`${fakeWompiUrl}/__test/transactions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(tx),
+  });
+  if (!response.ok) throw new Error(await response.text());
 }
