@@ -10,11 +10,11 @@ import CollectionsTemplate from "../design/templates/CollectionsTemplate";
 import { useAdminResource } from "../hooks/useAdminResource";
 import type { Product } from "../resources";
 
-export default function ProductsPage({ accessToken }: { accessToken: string }) {
+export default function ProductsPage() {
   const { rows, status, save, error, setError, retry } = useAdminResource<
     Product,
     NewProduct
-  >("/products", accessToken, { saveError: "No pudimos crear el producto." });
+  >("/products", { saveError: "No pudimos crear el producto." });
   const [creating, setCreating] = useState(false);
   const create = () => {
     setError("");

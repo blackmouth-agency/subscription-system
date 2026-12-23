@@ -1,7 +1,7 @@
 import axios from "axios";
 import { Plus } from "lucide-react";
-import { useMemo, useState } from "react";
-import { createApi } from "../api";
+import { useState } from "react";
+import { api } from "../api";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -68,10 +68,8 @@ const newestFirst = (a: Subscription, b: Subscription) =>
   b.created_at.localeCompare(a.created_at);
 
 export default function SubscriptionsPage({
-  accessToken,
   clientId = "",
 }: {
-  accessToken: string;
   clientId?: string;
 }) {
   const {
@@ -87,26 +85,18 @@ export default function SubscriptionsPage({
     setError,
   } = useAdminResource<Subscription, NewSubscription>(
     clientId ? `/subscriptions?client_id=${clientId}` : "/subscriptions",
-    accessToken,
     { saveError: "No pudimos guardar la suscripción." },
     newestFirst,
   );
-  const api = useMemo(() => createApi(accessToken), [accessToken]);
-  const { rows: clients } = useAdminResource<Client, never>(
-    "/clients",
-    accessToken,
-    { saveError: "" },
-  );
-  const { rows: partners } = useAdminResource<Partner, never>(
-    "/partners",
-    accessToken,
-    { saveError: "" },
-  );
-  const { rows: products } = useAdminResource<Product, never>(
-    "/products",
-    accessToken,
-    { saveError: "" },
-  );
+  const { rows: clients } = useAdminResource<Client, never>("/clients", {
+    saveError: "",
+  });
+  const { rows: partners } = useAdminResource<Partner, never>("/partners", {
+    saveError: "",
+  });
+  const { rows: products } = useAdminResource<Product, never>("/products", {
+    saveError: "",
+  });
   const reminder = useWhatsAppReminder(api);
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState("");

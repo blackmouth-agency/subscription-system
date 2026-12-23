@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createApi } from "../api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "../api";
 import { Button } from "@/components/ui/button";
 import { appliedChargeFilters, noChargeFilters } from "../design/lib/charges";
 import { useFitRows } from "../design/lib/useFitRows";
@@ -112,8 +112,7 @@ type Loaded =
       rows: Charge[];
     };
 
-export default function ChargesPage({ accessToken }: { accessToken: string }) {
-  const api = useMemo(() => createApi(accessToken), [accessToken]);
+export default function ChargesPage() {
   const [data, setData] = useState<Loaded>({ state: "loading" });
   const [version, setVersion] = useState(0);
   const [query, setQuery] = useState("");
@@ -175,7 +174,7 @@ export default function ChargesPage({ accessToken }: { accessToken: string }) {
         }
       });
     return () => controller.abort();
-  }, [api, filters, search, page, pageSize, version]);
+  }, [filters, search, page, pageSize, version]);
 
   const retry = () => {
     setData({ state: "loading" });
@@ -201,21 +200,18 @@ export default function ChargesPage({ accessToken }: { accessToken: string }) {
   };
 
   // Enlaces e intentos se piden al abrir: siempre al día.
-  const loadActivity = useCallback(
-    async (charge: Charge) => {
-      requested.current = charge.id;
-      setActivity({ state: "loading" });
-      try {
-        const { data: d } = await api.get<ActivityResponse>(
-          `/charges/${charge.id}/activity`,
-        );
-        if (requested.current === charge.id) setActivity(toActivity(d));
-      } catch {
-        if (requested.current === charge.id) setActivity({ state: "error" });
-      }
-    },
-    [api],
-  );
+  const loadActivity = useCallback(async (charge: Charge) => {
+    requested.current = charge.id;
+    setActivity({ state: "loading" });
+    try {
+      const { data: d } = await api.get<ActivityResponse>(
+        `/charges/${charge.id}/activity`,
+      );
+      if (requested.current === charge.id) setActivity(toActivity(d));
+    } catch {
+      if (requested.current === charge.id) setActivity({ state: "error" });
+    }
+  }, []);
 
   const openCharge = (charge: Charge) => {
     setOpen(charge);

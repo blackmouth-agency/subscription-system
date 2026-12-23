@@ -11,9 +11,9 @@ import CollectionsTemplate from "../design/templates/CollectionsTemplate";
 import { useAdminResource } from "../hooks/useAdminResource";
 import type { Partner } from "../resources";
 
-export default function PartnersPage({ accessToken }: { accessToken: string }) {
+export default function PartnersPage() {
   const { rows, status, editing, setEditing, save, error, setError, retry } =
-    useAdminResource<Partner, PartnerData>("/partners", accessToken, {
+    useAdminResource<Partner, PartnerData>("/partners", {
       saveError: "No pudimos guardar el socio.",
     });
   const [creating, setCreating] = useState(false);

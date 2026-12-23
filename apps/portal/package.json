@@ -12,7 +12,6 @@
     "format:check": "prettier --check src"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.119.0",
     "axios": "^1.21.1",
     "boring-avatars": "^2.0.4",
     "class-variance-authority": "^0.7.1",

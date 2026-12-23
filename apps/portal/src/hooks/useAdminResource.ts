@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { createApi } from "../api";
+import { useEffect, useState } from "react";
+import { api } from "../api";
 
 type Row = { id: string };
 
@@ -12,7 +12,6 @@ const byName = (a: { name: string }, b: { name: string }) =>
 // `error` es solo el del último guardado.
 export function useAdminResource<T extends Row, Body>(
   path: string,
-  accessToken: string,
   messages: { saveError: string },
   // Sin `name` (p. ej. suscripciones) hay que pasar el orden.
   compare: (a: T, b: T) => number = byName as never,
@@ -25,7 +24,6 @@ export function useAdminResource<T extends Row, Body>(
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
 
-  const api = useMemo(() => createApi(accessToken), [accessToken]);
   const { saveError } = messages;
 
   useEffect(() => {
@@ -44,7 +42,7 @@ export function useAdminResource<T extends Row, Body>(
     return () => {
       stale = true;
     };
-  }, [api, path, version]);
+  }, [path, version]);
 
   async function save(body: Body): Promise<boolean> {
     try {
