@@ -2,12 +2,13 @@ name: CI
 
 on:
   pull_request:
-  # El despliegue la llama para volver a probar el commit fusionado en main.
+  # El despliegue la llama para volver a probar el commit antes de publicarlo.
   workflow_call:
 
 permissions:
   contents: read
 
+# Sin Docker ni Supabase: el Worker corre en workerd con D1 local (Miniflare).
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -18,36 +19,33 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - uses: denoland/setup-deno@v2
-        with:
-          deno-version: v2.x
       - run: npm ci
 
-      - name: Lint y tipos de la app
+      - name: Lint, formato y tipos del portal
         run: |
           npm run lint -w portal
           npm run format:check -w portal
           npm run build -w portal
 
-      - name: Lint, formato y tipos de las funciones
+      - name: Lint y tipos del Worker
         run: |
-          deno check --no-lock --config supabase/functions/verify-access/deno.json supabase/functions/verify-access/index.ts
-          deno check --no-lock --config supabase/functions/delete-account/deno.json supabase/functions/delete-account/index.ts
-          deno check --no-lock --config supabase/functions/api/deno.json supabase/functions/api/index.ts
-          deno lint --config supabase/functions/deno.json supabase/functions
-          deno fmt --check --config supabase/functions/deno.json supabase/functions
+          npm run lint -w worker
+          npm run check -w worker
 
-      # Mailpit se queda: el registro envía el correo de confirmación y las pruebas E2E lo leen.
-      - name: Levantar Supabase local
+      - name: Pruebas del Worker
+        run: npm run test -w worker
+
+      # Valida la configuración de despliegue con valores de mentira: no
+      # sube nada ni usa cuentas.
+      - name: Simular el despliegue
+        working-directory: apps/worker
+        env:
+          D1_DATABASE_ID: 00000000-0000-0000-0000-000000000000
+          BETTER_AUTH_URL: https://economia.example.com
+          MAIL_FROM: no-responder@example.com
         run: |
-          npx supabase start -x studio,imgproxy,storage-api,realtime,logflare,vector,supavisor,postgres-meta
-          npx supabase status -o env > supabase/.env.test
-
-      - name: Pruebas de base de datos
-        run: npx supabase test db
-
-      - name: Pruebas de funciones
-        run: deno test --config supabase/functions/deno.json --allow-net --allow-env --env-file=supabase/.env.test supabase/functions/tests/
+          npm run deploy:config -- production
+          npx wrangler deploy --dry-run --config wrangler.deploy.json
 
       - name: Pruebas end-to-end
         working-directory: e2e

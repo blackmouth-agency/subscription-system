@@ -28,7 +28,7 @@ src/env.ts              Bindings
 src/shared/             roles (requireRole), crud del catálogo, zod común
 src/modules/<dominio>/  routes.ts, schemas.ts (zod), service.ts
 migrations/NNNN_*.sql   D1, en orden; nunca se edita una ya aplicada
-scripts/                Node (alta de admin)
+scripts/                Node (alta de admin, config. de despliegue)
 test/                   vitest + @cloudflare/vitest-plugin
 ```
 
@@ -52,21 +52,62 @@ Email Service) en `waitUntil`. Si cambian plugins u opciones de Better
 Auth, su esquema se regenera con `getMigrations` en una migración nueva.
 
 **Alta de admin.** `npm run admin:create -w worker -- <correo> <nombre>`
-(local) o con `--remote` (y `--env`) contra Cloudflare. Crea el usuario con
+(local) o con `--remote --config wrangler.deploy.json` contra un ambiente
+(ver «Despliegue»). Crea el usuario con
 el correo confirmado y el rol, sin contraseña: el admin la elige con
 «¿Olvidaste tu contraseña?». SQL en `scripts/admin-sql.ts`.
 
 **Migraciones.** `migrations/` del Worker es el esquema de D1. Local:
 `npm run db:migrate -w worker -- --local`; las pruebas las aplican solas
-(`test/apply-migrations.ts`). Remoto: `--remote` (#75).
+(`test/apply-migrations.ts`). Remoto: las aplica el despliegue (abajo).
 
 **Dinero.** Ver ADR 0001: un `batch` por operación, condiciones de estado
 en las sentencias y `unique` para la idempotencia (`Idempotency-Key`).
 Cada flujo de dinero lleva pruebas de reintento, concurrencia y fallo a
 mitad (patrones en `spikes/d1-local`).
 
+## Despliegue
+
+GitHub Actions (`.github/workflows/`), sin Docker ni Supabase:
+
+| Workflow | Cuándo | Qué |
+|---|---|---|
+| `ci.yml` | Cada PR; lo reusan los despliegues | Lint, formato y build del portal; lint, tipos y pruebas del Worker; `wrangler deploy --dry-run`; Playwright |
+| `deploy.yml` | Push a `main` | CI y despliegue en `development` |
+| `production.yml` | A mano, desde `main` | CI y despliegue del último commit de `main` en `production` |
+| `rollback.yml` | A mano | Vuelve a desplegar un commit de `main`, sin migraciones |
+| `deploy-env.yml` | Lo llaman los anteriores | Migraciones D1 remotas y `wrangler deploy` |
+
+`wrangler.jsonc` solo describe el Worker local. Para un ambiente,
+`npm run deploy:config -w worker -- <development|production>` escribe
+`wrangler.deploy.json` (no se versiona) con el Worker y la D1 del ambiente
+(`economia-dev`/`economia`) y las variables de abajo; luego
+`wrangler d1 migrations apply DB --remote` y `wrangler deploy`, ambos con
+`--config wrangler.deploy.json`. Una migración debe funcionar también con el
+código anterior: la reversión no deshace migraciones.
+
+Cada ambiente de GitHub (`development`, `production`) define, nunca en el
+repo:
+
+| Nombre | Tipo | Qué |
+|---|---|---|
+| `CLOUDFLARE_ACCOUNT_ID` | Variable | Cuenta de Cloudflare |
+| `D1_DATABASE_ID` | Variable | Id de la D1 del ambiente (`wrangler d1 create economia-dev`) |
+| `BETTER_AUTH_URL` | Variable | URL pública del Worker (portal y `/api`), p. ej. `https://economia-dev.<subdominio>.workers.dev` |
+| `MAIL_FROM` | Variable | Remitente de los correos; su dominio, dado de alta en Email Service |
+| `CLOUDFLARE_API_TOKEN` | Secreto | Token con Workers Scripts: Edit y D1: Edit en esa cuenta |
+| `BETTER_AUTH_SECRET` | Secreto | 32+ caracteres al azar (`openssl rand -base64 32`), distinto por ambiente |
+
+`BETTER_AUTH_SECRET` se sube con cada versión (`--secrets-file`, archivo
+temporal del runner); `wrangler.deploy.json` lo declara en
+`secrets.required`. Se recomienda que `production` pida aprobación
+(revisores del ambiente en GitHub). Las variables de Supabase de esos
+ambientes sobran tras el corte (#81).
+
 ## Pruebas
 
+- **Scripts (`node --test scripts/`).** Lo que corre en Node, p. ej. la
+  configuración de despliegue. `npm run test` corre ambas.
 - **HTTP (vitest).** Hablan con el Worker por `worker.fetch`
   (`test/helpers.ts`: `call`, `mailbox`, `signedInAdmin`). El correo es un
   doble del binding `EMAIL` que guarda en memoria. SQL directo solo para lo

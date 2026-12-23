@@ -4,11 +4,13 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "test": "vitest run",
+    "lint": "oxlint --deny-warnings",
+    "test": "vitest run && node --test scripts/",
     "check": "wrangler types && tsc && tsc -p scripts",
     "db:migrate": "wrangler d1 migrations apply DB",
     "admin:create": "node scripts/create-admin.ts",
-    "serve:e2e": "wrangler d1 migrations apply DB --local --persist-to ../../e2e/.wrangler && wrangler dev --port 8788 --persist-to ../../e2e/.wrangler --var BETTER_AUTH_URL:http://localhost:8788 --var BETTER_AUTH_SECRET:secreto-solo-para-e2e-de-32-caracteres"
+    "serve:e2e": "wrangler d1 migrations apply DB --local --persist-to ../../e2e/.wrangler && wrangler dev --port 8788 --persist-to ../../e2e/.wrangler --var BETTER_AUTH_URL:http://localhost:8788 --var BETTER_AUTH_SECRET:secreto-solo-para-e2e-de-32-caracteres",
+    "deploy:config": "node scripts/write-deploy-config.ts"
   },
   "dependencies": {
     "@hono/zod-validator": "0.9.1",
@@ -19,6 +21,7 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.13.2",
     "@types/node": "24.19.5",
+    "oxlint": "1.94.0",
     "typescript": "7.1.2",
     "vitest": "4.1.12",
     "wrangler": "4.176.2"

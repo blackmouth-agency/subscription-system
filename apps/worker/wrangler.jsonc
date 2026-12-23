@@ -1,6 +1,6 @@
 // Worker de Economía: sirve el portal (assets de apps/portal) y la API
-// (`/api/*`, Hono). Los ids de D1 y las variables de cada ambiente llegan
-// con el despliegue (#75); aquí solo corre en local.
+// (`/api/*`, Hono). Solo local: cada ambiente de Cloudflare sale de
+// scripts/write-deploy-config.ts (ver «Despliegue» en el README).
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "economia",

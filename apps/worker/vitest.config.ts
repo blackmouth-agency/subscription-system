@@ -17,5 +17,9 @@ export default defineConfig(async () => ({
       },
     }),
   ],
-  test: { setupFiles: ["./test/apply-migrations.ts"] },
+  // scripts/ corre en Node (`node --test`), no en workerd.
+  test: {
+    include: ["test/**/*.test.ts"],
+    setupFiles: ["./test/apply-migrations.ts"],
+  },
 }));
