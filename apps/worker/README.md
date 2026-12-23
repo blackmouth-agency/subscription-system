@@ -14,7 +14,8 @@ npx playwright test       # desde e2e/ (compila el portal y levanta el Worker)
 
 Para `npm run dev` local hace falta `apps/worker/.dev.vars` (no se versiona)
 con `BETTER_AUTH_SECRET=<32+ caracteres>` y
-`TRUSTED_ORIGINS=http://localhost:5173` (Vite), y las migraciones aplicadas:
+`TRUSTED_ORIGINS=http://localhost:5173` (Vite), `WOMPI_PRIVATE_KEY` y
+`WOMPI_EVENTS_SECRET` del sandbox de Wompi, y las migraciones aplicadas:
 `npm run db:migrate -w worker -- --local`.
 
 ## Convenciones
@@ -62,10 +63,35 @@ cliente (`redirect_url`) también van por SQL:
 concept, amount, currency?: "COP", client: { name, email, type },
 redirect_url? }`: 201 si lo creó, 200 si devolvió el del pedido o el de la
 misma clave; 409 si la clave ya se usó con otros datos o el pedido tiene
-un cobro con otro concepto, importe o moneda. El Cliente se busca por
-correo sin mayúsculas y se crea si no existe. `GET /:id` (Lazefore o
-admin); `GET /` y `GET /:id/activity` (admin, portal). `link` es `null` y
-`activity` vacía hasta #78 (Wompi).
+un cobro con otro concepto, importe o moneda; 502 si Wompi no creó el
+enlace (reintentar con la misma clave es seguro). El Cliente se busca por
+correo sin mayúsculas y se crea si no existe. La respuesta trae `link`, el
+enlace de pago vigente (`null` si el cobro ya no está pending). `GET /:id`
+(Lazefore o admin); `GET /` y `GET /:id/activity` (admin, portal: enlaces e
+intentos).
+
+**Wompi (`src/modules/wompi/`, `src/modules/charges/links.ts`).**
+- Enlaces: cada `POST /api/charges` deja el cobro pending con un enlace de
+  Wompi de uso único que vence en 2 horas; si venció, lo renueva y
+  desactiva el anterior (`charge_links`, historial que no se borra). La
+  reserva (`creating`) va en un `batch` con índice único parcial: dos
+  solicitudes a la vez crean un solo enlace.
+- Webhook: `POST /api/wompi/events` (sin sesión; lo autoriza la firma con
+  `WOMPI_EVENTS_SECRET`; 401 si no coincide). URL en el panel de Wompi:
+  `https://<worker>/api/wompi/events`. 200 solo cuando el evento quedó
+  guardado; si falla, 500 y Wompi reintenta.
+- Registro (`transactions.ts`): un `batch` guarda el evento una vez
+  (`unique (transaction_id, status)`), el intento (uno por transacción) y
+  mueve el cobro: APPROVED con importe y moneda del cobro → `paid` una
+  sola vez (`paid_attempt_id`); otro importe o moneda → `review`; otra
+  aprobación sobre uno pagado → `review` por doble pago; VOIDED de la que
+  pagó → `pending`.
+- Conciliación: `POST /api/wompi/reconcile` (admin, «Conciliar ahora»,
+  rango opcional `from_date`/`until_date` ≤ 31 días) y el Cron Trigger
+  `0 6 * * *` traen `GET /transactions` (desde hace 3 días hasta mañana,
+  Bogotá) y pasan cada transacción final con destino conocido por el
+  mismo registro: recuperan lo que no llegó por el webhook sin duplicar.
+  502 si Wompi falla.
 
 **Auth.** Better Auth atiende solo las rutas listadas en `authRoutes`
 (`src/index.ts`); el resto, registro incluido, da 404. Sin registro
@@ -87,7 +113,8 @@ el correo confirmado y el rol, sin contraseña: el admin la elige con
 **Cron Triggers.** `triggers.crons` de `wrangler.jsonc`; `scheduled` en
 `src/index.ts` despacha por expresión (`crons`) con el día de Bogotá de
 `scheduledTime`. `0 5 * * *` (00:00 en Bogotá) genera las Mensualidades
-(`src/modules/subscriptions/installments.ts`). Fechas de Bogotá en TS
+(`src/modules/subscriptions/installments.ts`); `0 6 * * *` (01:00) concilia
+con Wompi (`src/modules/wompi/reconcile.ts`). Fechas de Bogotá en TS
 (`src/shared/dates.ts`), nunca `date('now')` de SQLite (UTC).
 
 **Dinero.** Ver ADR 0001: un `batch` por operación, condiciones de estado
@@ -136,12 +163,14 @@ repo:
 | `D1_DATABASE_ID` | Variable | Id de la D1 del ambiente (`wrangler d1 create economia-dev`) |
 | `BETTER_AUTH_URL` | Variable | URL pública del Worker (portal y `/api`), p. ej. `https://economia-dev.<subdominio>.workers.dev` |
 | `MAIL_FROM` | Variable | Remitente de los correos; su dominio, dado de alta en Email Service |
+| `WOMPI_API_URL` | Variable | `https://sandbox.wompi.co/v1` o, en producción, `https://production.wompi.co/v1` |
 | `CLOUDFLARE_API_TOKEN` | Secreto | Token con Workers Scripts: Edit y D1: Edit en esa cuenta |
 | `BETTER_AUTH_SECRET` | Secreto | 32+ caracteres al azar (`openssl rand -base64 32`), distinto por ambiente |
+| `WOMPI_PRIVATE_KEY` | Secreto | Llave privada de Wompi (`prv_test_…` o `prv_prod_…`) |
+| `WOMPI_EVENTS_SECRET` | Secreto | Secreto de eventos de Wompi (firma del webhook) |
 
-`BETTER_AUTH_SECRET` se sube con cada versión (`--secrets-file`, archivo
-temporal del runner); `wrangler.deploy.json` lo declara en
-`secrets.required`. Se recomienda que `production` pida aprobación
+Los secretos se suben con cada versión (`--secrets-file`, archivo temporal
+del runner); `wrangler.deploy.json` los declara en `secrets.required`. Se recomienda que `production` pida aprobación
 (revisores del ambiente en GitHub). Las variables de Supabase de esos
 ambientes sobran tras el corte (#81).
 
@@ -158,7 +187,9 @@ ambientes sobran tras el corte (#81).
   (`newIp`) por el rate limit.
   Concurrencia: `atOnce` (`test/concurrency.ts`) hace que dos peticiones
   entren a D1 a la vez; fallo a mitad: un trigger temporal que aborta un
-  paso del `batch` (ver `test/charges.test.ts`).
+  paso del `batch` (ver `test/charges.test.ts`). Wompi nunca se llama:
+  `test/wompi.ts` reemplaza `fetch` por un Wompi simulado y firma eventos
+  con el secreto de prueba.
 - **Playwright (`e2e/`).** `npm run serve:e2e -w worker` levanta el Worker
   en :8788 con D1 propia en `e2e/.wrangler`. Importar `test` de
   `e2e/tests/helpers.ts` (pone una IP por prueba). `createUser(isAdmin)`
@@ -167,4 +198,7 @@ ambientes sobran tras el corte (#81).
   explorador local) y `runCron(expresión)` dispara un Cron Trigger
   (`/cdn-cgi/local/scheduled`). El SQL de las pruebas va por la API de D1 de ese
   mismo explorador, no por `wrangler d1 execute`: otro proceso sobre el
-  SQLite local choca con el Worker (SQLITE_BUSY).
+  SQLite local choca con el Worker (SQLITE_BUSY). Wompi es
+  `e2e/fake-wompi.ts` (:8790, lo levanta Playwright): `sendWompiEvent`
+  firma un aviso al webhook y `addWompiTransaction` deja una transacción
+  que solo la conciliación ve.

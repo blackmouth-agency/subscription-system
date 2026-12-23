@@ -88,7 +88,8 @@ const sameRequest = (req: ChargeRequest, body: CreateCharge) =>
 // 3. La clave, si el cobro del pedido tiene este concepto, importe y
 //    moneda.
 // Luego se lee la clave: si no está, el pedido tiene un cobro con otros
-// datos; si está con otros datos, la clave ya se usó.
+// datos; si está con otros datos, la clave ya se usó. Al final deja el
+// cobro con su enlace de Wompi vigente (links.ts).
 const create = factory.createMiddleware(async (c, next) => {
   const { "idempotency-key": key } = c.req.valid("header" as never) as {
     "idempotency-key": string;

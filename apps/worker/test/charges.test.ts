@@ -692,8 +692,8 @@ type Seed = {
   created_at?: string;
 };
 
-// Cobro creado por Lazefore; estado y fecha se fijan por SQL (pagar llega
-// con #78 y la fecha la pone la base).
+// Cobro creado por Lazefore; estado y fecha se fijan por SQL (aquí no
+// importa cómo se pagó y la fecha la pone la base).
 async function seedCharge(s: Seed) {
   const lazefore = await asLazefore();
   const res = await lazefore.post(
