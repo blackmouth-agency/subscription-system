@@ -454,5 +454,53 @@ describe("reintento, concurrencia y fallo a mitad", () => {
       );
     }
   });
+
+  // Sin depender del azar de `atOnce`: el Acuerdo cambia justo antes del
+  // primer `batch` que inserta el pago, después de la lectura. La guarda
+  // `version` lo rechaza y el reintento usa el Acuerdo nuevo.
+  it("Acuerdo cambiado entre la lectura y el batch: Reparto del nuevo", async () => {
+    const { subscription, partner, pay, dues } = await setup();
+    const id = await subscription({
+      status: "active",
+      partner_id: partner,
+      commission: 3000,
+      receiver: "partner",
+    });
+    const proto = Object.getPrototypeOf(env.DB);
+    const batch = proto.batch;
+    let changed = false;
+    proto.batch = async function (
+      this: D1Database,
+      statements: (D1PreparedStatement & { statement?: string })[],
+    ) {
+      const inserts = statements[0]?.statement?.includes(
+        "insert into payments",
+      );
+      if (inserts && !changed) {
+        changed = true;
+        await env.DB.prepare(
+          `update subscriptions
+           set partner_id = null, commission = 0, receiver = 'agency'
+           where id = ?`,
+        )
+          .bind(id)
+          .run();
+      }
+      return batch.call(this, statements);
+    };
+    try {
+      const res = await pay(id, { amount: 10000 });
+      expect(res.status).toBe(201);
+      expect(changed).toBe(true);
+      const payment = await res.json<Row>();
+      expect([payment.partner_id, payment.receiver]).toEqual([
+        null,
+        "agency",
+      ]);
+      expect((await dues(id)).split(",")[0]).toBe("2026-01-10:paid:0:10000");
+    } finally {
+      proto.batch = batch;
+    }
+  });
 });
 
