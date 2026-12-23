@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { createFactory } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import { z, type ZodType } from "zod";
+import { isoNow } from "./dates.ts";
 import { type Env, requireRole } from "./roles.ts";
 
 type Row = Record<string, unknown>;
@@ -73,7 +74,7 @@ export function crudService(
       c.env.DB.prepare(
         `update ${table}
          set ${sets.join(", ")},
-           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ')
+           updated_at = ${isoNow}
          where id = ? returning *`,
       ).bind(...toDb(body), id).first<Row>(),
     );

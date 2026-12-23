@@ -2,7 +2,8 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { idParam } from "../../shared/crud.ts";
 import { type Env, requireRole } from "../../shared/roles.ts";
-import { createCharge, idempotencyHeader, listCharges } from "./schemas.ts";
+import { idempotencyHeader } from "../../shared/schemas.ts";
+import { createCharge, listCharges } from "./schemas.ts";
 import { service } from "./service.ts";
 
 const { factory } = service;

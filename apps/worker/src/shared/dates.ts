@@ -3,6 +3,16 @@
 export const bogotaDate = (ms = Date.now()) =>
   new Date(ms).toLocaleDateString("en-CA", { timeZone: "America/Bogota" });
 
+// Hora actual en SQL con el formato de las marcas de tiempo de la base
+// (ISO UTC con milisegundos y `Z`).
+export const isoNow = "strftime('%Y-%m-%dT%H:%M:%fZ')";
+
+// Instante (ISO UTC) en que empieza el día `date` de Bogotá (UTC-5);
+// `days` lo corre esos días.
+export const bogotaDayStart = (date: string, days = 0) =>
+  new Date(Date.parse(`${date}T00:00:00-05:00`) + days * 86_400_000)
+    .toISOString();
+
 const daysInMonth = (year: number, month: number) =>
   new Date(Date.UTC(year, month, 0)).getUTCDate();
 

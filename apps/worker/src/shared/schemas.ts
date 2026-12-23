@@ -22,3 +22,6 @@ export const contactCreate = {
 // Cambios parciales: al menos un campo.
 export const updateBody = <T extends z.ZodRawShape>(fields: T) =>
   z.object(fields).partial().refine((body) => Object.keys(body).length > 0);
+
+// Las operaciones con dinero llevan una Idempotency-Key (uuid).
+export const idempotencyHeader = z.object({ "idempotency-key": z.uuid() });

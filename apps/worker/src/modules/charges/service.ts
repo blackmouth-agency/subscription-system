@@ -1,6 +1,9 @@
 import { createFactory } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
+import { bogotaDayStart, isoNow } from "../../shared/dates.ts";
 import type { Env } from "../../shared/roles.ts";
+import { fold } from "../../shared/search.ts";
+import { statusTotals } from "../../shared/totals.ts";
 import { currentLinkSql, ensureLink } from "./links.ts";
 import type { CreateCharge, ListCharges } from "./schemas.ts";
 
@@ -41,11 +44,6 @@ const factory = createFactory<
 
 const notFound = () =>
   new HTTPException(404, { message: "Cobro no encontrado" });
-
-// Minúsculas y sin acentos: la búsqueda del listado (SQLite no tiene
-// unaccent).
-export const fold = (text: string) =>
-  text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 // Con `apiKeyId`, solo si lo creó esa clave de API (si no, 404).
 async function readCharge(db: D1Database, id: string, apiKeyId?: string) {
@@ -182,18 +180,19 @@ const statuses = ["paid", "pending", "review"] as const;
 // Portal admin: una página del listado, más reciente primero, con el total
 // y los totales de todo el filtro por estado (monto, cantidad y porcentaje
 // del monto). `any` dice si existe algún cobro, con o sin filtros. Las
-// fechas del filtro son días de Bogotá (UTC-5, sin horario de verano).
+// fechas del filtro son días de Bogotá: se pasan a instantes UTC en TS.
 const list = factory.createMiddleware(async (c, next) => {
   const q = c.req.valid("query" as never) as ListCharges;
   const db = c.env.DB;
   const filter = `from charges c
     where (?1 is null or c.status = ?1)
       and (?2 is null or c.source = ?2)
-      and (?3 is null or date(c.created_at, '-5 hours') >= ?3)
-      and (?4 is null or date(c.created_at, '-5 hours') <= ?4)
+      and (?3 is null or c.created_at >= ?3)
+      and (?4 is null or c.created_at < ?4)
       and (?5 is null or instr(c.search_text, ?5) > 0)`;
-  const params = [q.status ?? null, q.source ?? null, q.from ?? null,
-    q.to ?? null, q.q ? fold(q.q) : null];
+  const params = [q.status ?? null, q.source ?? null,
+    q.from ? bogotaDayStart(q.from) : null,
+    q.to ? bogotaDayStart(q.to, 1) : null, q.q ? fold(q.q) : null];
   const [any, sums, rows] = await db.batch<Record<string, unknown>>([
     db.prepare("select exists (select 1 from charges) as any"),
     db.prepare(`select c.status, sum(c.amount) as amount, count(*) as count
@@ -207,19 +206,10 @@ const list = factory.createMiddleware(async (c, next) => {
       order by c.created_at desc, c.id limit ?6 offset ?7`)
       .bind(...params, q.size, (q.page - 1) * q.size),
   ]);
-  const byStatus = new Map(sums.results.map((s) => [s.status, s]));
-  const amountOf = (status: string) =>
-    Number(byStatus.get(status)?.amount ?? 0);
-  const all = statuses.reduce((sum, s) => sum + amountOf(s), 0);
   c.set("result", {
     any: any.results[0].any === 1,
     total: sums.results.reduce((n, s) => n + Number(s.count), 0),
-    totals: statuses.map((status) => ({
-      status,
-      amount: amountOf(status),
-      count: Number(byStatus.get(status)?.count ?? 0),
-      percent: all ? Math.round((100 * amountOf(status)) / all) : 0,
-    })),
+    totals: statusTotals(statuses, sums.results),
     rows: rows.results.map(
       ({ client_id, client_name, client_email, client_type, ...row }) => ({
         ...row,
@@ -244,16 +234,15 @@ const list = factory.createMiddleware(async (c, next) => {
 const activity = factory.createMiddleware(async (c, next) => {
   const { id } = c.req.valid("param" as never) as { id: string };
   const db = c.env.DB;
-  const now = "strftime('%Y-%m-%dT%H:%M:%fZ')";
   const [found, links, attempts] = await db.batch<Record<string, unknown>>([
     db.prepare("select 1 from charges where id = ?1").bind(id),
     db.prepare(`select l.id, l.url,
         case
-          when l.status = 'active' and l.expires_at > ${now} then 'current'
+          when l.status = 'active' and l.expires_at > ${isoNow} then 'current'
           when exists (select 1 from charge_attempts a
             where a.charge_link_id = l.id and a.status = 'APPROVED')
             then 'inactive'
-          when l.expires_at <= ${now} then 'expired'
+          when l.expires_at <= ${isoNow} then 'expired'
           else 'inactive'
         end as state,
         l.expires_at, l.created_at

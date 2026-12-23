@@ -1,3 +1,5 @@
+import { isoNow } from "../../shared/dates.ts";
+
 // Registro de una transacción de Wompi en su cobro único. Es la misma
 // entrada para el webhook y la conciliación: un solo `batch` (ADR 0001) de
 // sentencias condicionales que reemplaza a `receive_wompi_event` /
@@ -34,8 +36,6 @@ export type WompiTransaction = {
 const rank = (status: string) => `case ${status}
   when 'PENDING' then 0 when 'APPROVED' then 1 when 'DECLINED' then 1
   when 'ERROR' then 1 when 'VOIDED' then 2 end`;
-
-const now = "strftime('%Y-%m-%dT%H:%M:%fZ')";
 
 // Hora de la transacción en Wompi; una fecha ausente o mal formada no
 // impide registrar el intento.
@@ -101,7 +101,7 @@ export async function recordTransaction(
       from charge_links l
       where l.wompi_link_id = ?5 and ${fresh}
       on conflict (wompi_transaction_id) do update
-        set status = excluded.status, updated_at = ${now}
+        set status = excluded.status, updated_at = ${isoNow}
         where ${rank("excluded.status")} > ${rank("charge_attempts.status")}`),
     statement(`update charges
       set status = 'review', review_reason = 'double_payment'
@@ -121,7 +121,7 @@ export async function recordTransaction(
     statement(`insert into charge_notifications (id, charge_id,
         charge_attempt_id, payload)
       select ?14, c.id, c.paid_attempt_id, json_object('id', ?14,
-        'type', 'charge.paid', 'created_at', ${now}, 'data', json_object(
+        'type', 'charge.paid', 'created_at', ${isoNow}, 'data', json_object(
           'charge_id', c.id, 'source', c.source,
           'external_order_id', c.external_order_id, 'amount', c.amount,
           'currency', c.currency))
@@ -134,7 +134,7 @@ export async function recordTransaction(
     // otro vigente, queda retirado para desactivarlo en Wompi.
     statement(`update charge_links
       set status = 'inactive',
-        wompi_deactivated_at = case when wompi_link_id = ?5 then ${now} end
+        wompi_deactivated_at = case when wompi_link_id = ?5 then ${isoNow} end
       where charge_id = ${chargeId} and status = 'active' and ${approved}
         and exists (select 1 from charges where id = ${chargeId}
           and status = 'paid' and paid_attempt_id = ${attemptId})`),

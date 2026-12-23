@@ -1,9 +1,6 @@
 import { z } from "zod";
 import { contactEmail, contactFields } from "../../shared/schemas.ts";
 
-// Las operaciones con dinero llevan una Idempotency-Key (uuid).
-export const idempotencyHeader = z.object({ "idempotency-key": z.uuid() });
-
 // El Cliente del cobro: se busca por correo y se crea si no existe.
 export const chargeClient = z.object({
   name: contactFields.name,

@@ -1,4 +1,5 @@
 import type { Bindings } from "../../env.ts";
+import { isoNow } from "../../shared/dates.ts";
 
 // Despacho de los avisos `charge.paid` a Lazefore (#80; antes la API
 // `/api/charge-notifications/dispatch` que llamaba pg_cron). Lo corre el
@@ -79,8 +80,6 @@ async function send(
     return { error: String(e).slice(0, 500), final: false };
   }
 }
-
-const isoNow = "strftime('%Y-%m-%dT%H:%M:%fZ')";
 
 // Reclama los avisos que tocan a la hora `time`: cuenta el intento y fija
 // ya el siguiente (1, 2, 4… minutos, hasta una hora). Es una sola

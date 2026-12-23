@@ -1,13 +1,12 @@
 import { HTTPException } from "hono/http-exception";
 import type { Bindings } from "../../env.ts";
+import { isoNow } from "../../shared/dates.ts";
 import {
   createPaymentLink,
   deactivatePaymentLink,
 } from "../../shared/wompi.ts";
 
 // Enlaces de pago de Wompi de un cobro único (`charge_links`).
-
-const now = "strftime('%Y-%m-%dT%H:%M:%fZ')";
 
 type Reserved = {
   id: string;
@@ -38,7 +37,7 @@ export async function ensureLink(env: Bindings, charge: ChargeRef) {
     Record<string, unknown>
   >([
     db.prepare(`update charge_links set status = 'inactive'
-      where charge_id = ?1 and status = 'active' and expires_at <= ${now}`)
+      where charge_id = ?1 and status = 'active' and expires_at <= ${isoNow}`)
       .bind(charge.id),
     db.prepare(`update charge_links set status = 'failed'
       where charge_id = ?1 and status = 'creating'
@@ -94,7 +93,7 @@ async function deactivateLinks(
   );
   const ids = done.filter((id) => id !== null);
   if (ids.length === 0) return;
-  await env.DB.prepare(`update charge_links set wompi_deactivated_at = ${now}
+  await env.DB.prepare(`update charge_links set wompi_deactivated_at = ${isoNow}
     where id in (select value from json_each(?1)) and status = 'inactive'
       and wompi_deactivated_at is null`)
     .bind(JSON.stringify(ids)).run();
@@ -161,4 +160,4 @@ export const currentLinkSql = `(select json_object('id', l.id, 'url', l.url,
     'expires_at', l.expires_at)
   from charge_links l
   where l.charge_id = c.id and l.status = 'active'
-    and l.expires_at > ${now} and c.status = 'pending')`;
+    and l.expires_at > ${isoNow} and c.status = 'pending')`;

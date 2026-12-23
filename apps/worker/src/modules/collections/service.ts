@@ -3,6 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { bogotaDate } from "../../shared/dates.ts";
 import type { Env } from "../../shared/roles.ts";
 import { fold, foldSql } from "../../shared/search.ts";
+import { statusTotals } from "../../shared/totals.ts";
 import { displayStatus } from "../subscriptions/service.ts";
 import { reminderMessage, type Unpaid, whatsAppPhone } from "./reminder.ts";
 import type { Filters } from "./schemas.ts";
@@ -76,13 +77,7 @@ async function summarize(db: D1Database, args: unknown[]) {
     )
     .bind(...args)
     .all<{ status: string; amount: number; count: number }>();
-  const all = results.reduce((sum, r) => sum + r.amount, 0);
-  return statuses.map((status) => {
-    const { amount = 0, count = 0 } =
-      results.find((r) => r.status === status) ?? {};
-    const percent = all ? Math.round((100 * amount) / all) : 0;
-    return { status, amount, count, percent };
-  });
+  return statusTotals(statuses, results);
 }
 
 // ¿Hay algún cobro, con o sin filtros?
