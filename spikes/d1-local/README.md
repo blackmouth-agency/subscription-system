@@ -7,9 +7,12 @@ despliega, no llama a Wompi ni toca Supabase. Corre en workerd con D1 local
 ```sh
 cd spikes/d1-local
 npm ci
-npm test        # pruebas
+npm test        # pruebas (workerd) y de los scripts (node --test)
 npm run check   # tipos (genera worker-configuration.d.ts)
 ```
+
+Cada prueba deja en `task.meta.d1` el `meta` de sus llamadas a D1 (filas
+leídas y escritas, región, intentos); se ve con `--reporter=json`.
 
 ## Qué cubre (#61)
 
@@ -73,3 +76,59 @@ npm run check   # tipos (genera worker-configuration.d.ts)
 - Redondeo de la Comisión por porcentaje: aquí hacia abajo a pesos enteros
   (`amount * percent / 100`, división entera); el resto va a la agencia.
 - El Acuerdo usa porcentaje entero (0–100).
+
+## Ensayo con D1 remota, fase A (#68)
+
+Worker local y base D1 remota `economia-d1-ensayo` de la cuenta aparte del
+ensayo (`docs/d1-remoto.md`, #65). El modo por defecto sigue en D1 local:
+lo remoto solo se activa con `D1_ENSAYO=1`, que pone `scripts/ensayo.ts`.
+
+Credenciales solo por entorno, desde Infisical (ambiente `ensayo`):
+`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` (D1 Edit y, para las
+métricas de `d1 info`, Account Analytics Read) y `D1_DATABASE_ID`. Ningún
+id ni token se escribe en el repo: `wrangler.ensayo.jsonc` y `ensayo/` se
+generan y están en `.gitignore`.
+
+Antes: el dueño de la cuenta crea la base (`economia-d1-ensayo`) y el
+token, carga los tres secretos en Infisical y hace `infisical login`.
+
+```sh
+cd spikes/d1-local
+npm ci
+npx -y @infisical/cli run --projectId <id> --env ensayo -- npm run ensayo
+```
+
+`npm run ensayo`:
+
+1. Corta si falta una credencial. Genera `wrangler.ensayo.jsonc` (binding
+   `DB` con `remote: true`, sin rutas, `workers_dev` y `preview_urls` en
+   `false`) y comprueba con `wrangler d1 info` que la base se llame
+   `economia-d1-ensayo` y tenga el id de `D1_DATABASE_ID`.
+2. `wrangler d1 migrations apply economia-d1-ensayo --remote`: solo esa
+   base.
+3. 5 corridas de `test/wompi-events.test.ts` (la suite de #60; las demás
+   pruebas dejan estado parcial a propósito y no van). Tras cada una,
+   verifica el estado persistido (`scripts/state-check.ts`): Pagos
+   duplicados por Cobro, Pagos sin Reparto, Cobros cuyo estado no
+   corresponde a su Pago, eventos duplicados y triggers `fail_split_%`
+   vivos en `sqlite_master`.
+4. Para, sin reintentar, ante una prueba fallida, cualquier fallo de estado
+   o más de 50.000 filas escritas acumuladas.
+5. Escribe `ensayo/resultados.md`: por corrida `rows_read`, `rows_written`,
+   `served_by_region` y `total_attempts` máximo (del `meta` de D1), conteos
+   finales y métricas de 24 h de `wrangler d1 info`. Ese resumen se copia a
+   `docs/d1-remoto.md`.
+
+El cargo no se puede leer con el token: tras cada ejecución, el dueño
+revisa Dashboard → Billing y D1 → Metrics; ante un cargo distinto de $0,
+parar y no repetir.
+
+Retirada (borra la base y comprueba que no queden bases `*-ensayo`):
+
+```sh
+npx -y @infisical/cli run --projectId <id> --env ensayo -- \
+  npm run ensayo:retirada -- --confirmo
+```
+
+Después, a mano: revocar el token del ensayo y borrar sus secretos de
+Infisical.
