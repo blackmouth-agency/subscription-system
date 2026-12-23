@@ -10,7 +10,7 @@
 ## Cloudflare (Worker y D1)
 - Un Worker (`apps/worker`) sirve el portal y la API en el mismo origen; D1 es la base. Convenciones, despliegue, variables y secretos: `apps/worker/README.md`.
 - Migraciones en `apps/worker/migrations/NNNN_*.sql`; nunca se edita una ya aplicada, y cada una funciona también con el código anterior (la reversión no deshace migraciones).
-- Sin RLS: toda ruta del negocio monta `requireRole`. Los roles (`admins`), las claves de API (`api_keys`) y `charge_redirect_origins` se asignan solo por SQL.
+- Sin RLS: toda ruta del negocio monta `requireRole`; la excepción es el webhook de Wompi (`POST /api/wompi/events`), que autoriza la firma. Los roles (`admins`), las claves de API (`api_keys`) y `charge_redirect_origins` se asignan solo por SQL.
 - Fechas de Bogotá en TS (`src/shared/dates.ts`), nunca `date('now')` de SQLite (UTC).
 - Ambientes `development` (`economia-dev`) y `production` (`economia`); solo se despliega desde `main` por GitHub Actions. Los comandos remotos de wrangler usan `--remote --config wrangler.deploy.json`.
 
