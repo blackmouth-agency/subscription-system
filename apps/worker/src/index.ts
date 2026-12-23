@@ -12,6 +12,7 @@ import { partners } from "./modules/partners/routes.ts";
 import { payments } from "./modules/payments/routes.ts";
 import { products } from "./modules/products/routes.ts";
 import { subscriptions } from "./modules/subscriptions/routes.ts";
+import { wompi } from "./modules/wompi/routes.ts";
 
 const app = new Hono<{ Bindings: Bindings }>().basePath("/api");
 
@@ -42,6 +43,7 @@ app.route("/subscriptions", payments);
 app.route("/subscriptions", reminders);
 app.route("/installments", collections);
 app.route("/charges", charges);
+app.route("/wompi", wompi);
 
 app.onError((err, c) => {
   if (err instanceof HTTPException) {
