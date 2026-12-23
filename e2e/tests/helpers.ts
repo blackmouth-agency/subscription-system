@@ -258,3 +258,31 @@ export async function addWompiTransaction(tx: WompiTransaction) {
   });
   if (!response.ok) throw new Error(await response.text());
 }
+
+const fakeLazeforeUrl = "http://localhost:8791";
+export const lazeforeEventsSecret = "secreto_de_lazefore_e2e";
+
+export type LazeforeDelivery = {
+  signature: string;
+  raw: string;
+  body: { id: string; type: string; data: Record<string, unknown> };
+};
+
+// Avisos de pago que recibió Lazefore simulado para el pedido `order`.
+export async function lazeforeDeliveries(
+  order: string,
+): Promise<LazeforeDelivery[]> {
+  const url = new URL(`${fakeLazeforeUrl}/__test/deliveries`);
+  url.searchParams.set("order", order);
+  return (await fetch(url)).json();
+}
+
+// Lazefore simulado responderá `status` a los avisos del pedido `order`.
+export async function lazeforeResponds(order: string, status: number) {
+  const response = await fetch(`${fakeLazeforeUrl}/__test/responses`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ order, status }),
+  });
+  if (!response.ok) throw new Error(await response.text());
+}

@@ -1,9 +1,14 @@
 import type { APIRequestContext } from "@playwright/test";
 import { createApiKeySql, keyHash } from "../../apps/worker/scripts/api-key-sql.ts";
+import { createHmac } from "node:crypto";
 import {
   createUser,
   d1,
   expect,
+  lazeforeDeliveries,
+  lazeforeEventsSecret,
+  lazeforeResponds,
+  runCron,
   sendWompiEvent,
   signInAt,
   test,
@@ -105,6 +110,65 @@ test("el pago por el enlace deja el cobro pagado una sola vez", async ({
   expect(await again.json()).toMatchObject({
     status: "review",
     review_reason: "double_payment",
+  });
+});
+
+test("el pago llega a Lazefore firmado; un rechazo lo ve el admin", async ({
+  request,
+  page,
+}) => {
+  const apiKey = await newApiKey();
+  const order = `pedido-${crypto.randomUUID()}`;
+  const charge = await (await postCharge(request, apiKey, order)).json();
+  await sendWompiEvent(wompiTransaction(charge.link.url, 25000));
+
+  // El Cron Trigger de cada minuto envía el aviso; otra corrida no lo repite.
+  // Las pruebas en paralelo también lo disparan: el aviso puede llegar por
+  // la corrida de otra, así que se espera a verlo.
+  await runCron("* * * * *");
+  await expect.poll(async () => (await lazeforeDeliveries(order)).length)
+    .toBe(1);
+  await runCron("* * * * *");
+  const [delivery, ...more] = await lazeforeDeliveries(order);
+  expect(more).toEqual([]);
+  expect(delivery.body).toMatchObject({
+    type: "charge.paid",
+    data: {
+      charge_id: charge.id,
+      source: "lazefore",
+      external_order_id: order,
+      amount: 25000,
+      currency: "COP",
+    },
+  });
+  const [, t, v1] = delivery.signature.match(/^t=(\d+),v1=(\w+)$/)!;
+  expect(v1).toBe(createHmac("sha256", lazeforeEventsSecret)
+    .update(`${t}.${delivery.raw}`).digest("hex"));
+
+  // Lazefore no reconoce el monto (409): falla sin reintentos y el admin la
+  // ve con su error.
+  const rejected = `pedido-${crypto.randomUUID()}`;
+  await lazeforeResponds(rejected, 409);
+  const other = await (await postCharge(request, apiKey, rejected)).json();
+  await sendWompiEvent(wompiTransaction(other.link.url, 25000));
+  await runCron("* * * * *");
+
+  await signInAt(page, await createUser(true));
+  await page.getByRole("button", { name: "Cerrar sesión" }).waitFor();
+  const failed = async () => {
+    const res = await page.request.get(
+      "/api/charge-notifications?status=failed",
+    );
+    const { rows } = await res.json();
+    return rows.find((r: { charge_id: string }) => r.charge_id === other.id);
+  };
+  await expect.poll(failed).toBeTruthy();
+  expect(await lazeforeDeliveries(rejected)).toHaveLength(1);
+  expect(await failed()).toMatchObject({
+    external_order_id: rejected,
+    status: "failed",
+    last_error: "HTTP 409",
+    next_attempt_at: null,
   });
 });
 

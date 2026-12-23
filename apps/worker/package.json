@@ -10,7 +10,7 @@
     "db:migrate": "wrangler d1 migrations apply DB",
     "admin:create": "node scripts/create-admin.ts",
     "api-key:create": "node scripts/create-api-key.ts",
-    "serve:e2e": "wrangler d1 migrations apply DB --local --persist-to ../../e2e/.wrangler && wrangler dev --port 8788 --persist-to ../../e2e/.wrangler --var BETTER_AUTH_URL:http://localhost:8788 --var BETTER_AUTH_SECRET:secreto-solo-para-e2e-de-32-caracteres --var WOMPI_API_URL:http://localhost:8790/v1 --var WOMPI_PRIVATE_KEY:prv_test_e2e --var WOMPI_EVENTS_SECRET:test_events_e2e",
+    "serve:e2e": "wrangler d1 migrations apply DB --local --persist-to ../../e2e/.wrangler && wrangler dev --port 8788 --persist-to ../../e2e/.wrangler --var BETTER_AUTH_URL:http://localhost:8788 --var BETTER_AUTH_SECRET:secreto-solo-para-e2e-de-32-caracteres --var WOMPI_API_URL:http://localhost:8790/v1 --var WOMPI_PRIVATE_KEY:prv_test_e2e --var WOMPI_EVENTS_SECRET:test_events_e2e --var LAZEFORE_EVENTS_URL:http://localhost:8791/api/payments/events --var LAZEFORE_EVENTS_SECRET:secreto_de_lazefore_e2e",
     "deploy:config": "node scripts/write-deploy-config.ts"
   },
   "dependencies": {

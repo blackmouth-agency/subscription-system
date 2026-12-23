@@ -16,6 +16,13 @@ export default defineConfig({
       url: "http://localhost:8790/health",
       reuseExistingServer: !process.env.CI,
     },
+    // Lazefore simulado (fake-lazefore.ts): recibe los avisos de pago.
+    {
+      command: "node fake-lazefore.ts",
+      cwd: __dirname,
+      url: "http://localhost:8791/health",
+      reuseExistingServer: !process.env.CI,
+    },
     {
       command: "npm run build -w portal && npm run serve:e2e -w worker",
       cwd: path.resolve(__dirname, ".."),
