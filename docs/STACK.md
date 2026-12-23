@@ -28,7 +28,7 @@ Principio: el MVP es una herramienta administrativa con pocos usuarios y casi to
 | Pieza | Versión | Estado |
 |---|---|---|
 | Cloudflare Workers con assets estáticos (SPA) | — | En uso |
-| Wrangler | 4.164 (última: 4.165.0) | En uso; entornos `portal-dev` y `portal` |
+| Wrangler | 4.176.2 | En uso; Worker `economia-dev` y `economia` (portal + API, `apps/worker`) |
 
 ## Backend (Supabase)
 
@@ -93,14 +93,15 @@ Principio: el MVP es una herramienta administrativa con pocos usuarios y casi to
 
 | Workflow | Cuándo corre | Qué hace |
 |---|---|---|
-| `ci.yml` | En cada PR, y lo reutiliza el despliegue | Lint y build de la app; `deno check`, `lint` y `fmt` de las funciones; Supabase local con Mailpit; pgTAP, `deno test` y Playwright |
-| `deploy.yml` | Push a `main` | Repite el CI y despliega en `development` y después en `production` |
-| `deploy-env.yml` | Lo llaman el despliegue y la reversión | `supabase db push`, despliegue de funciones y `wrangler deploy` |
+| `ci.yml` | En cada PR, y lo reutilizan los despliegues | Sin Docker ni Supabase: lint y build del portal; lint, tipos y pruebas del Worker (workerd + D1 local); `wrangler deploy --dry-run`; Playwright contra el Worker local |
+| `deploy.yml` | Push a `main` | Repite el CI y despliega en `development` |
+| `production.yml` | A mano, desde `main` | Repite el CI y despliega el último commit de `main` en `production` |
+| `deploy-env.yml` | Lo llaman los despliegues y la reversión | Migraciones D1 remotas y `wrangler deploy` del Worker `economia-dev`/`economia` |
 | `rollback.yml` | A mano | Vuelve a desplegar un commit de `main`, sin migraciones |
 
 ### Reglas del CI/CD
 
-- Cada Edge Function nueva se agrega al `deno check` de `ci.yml` y al paso "Desplegar las funciones" de `deploy-env.yml`.
+- Variables y secretos de cada ambiente: «Despliegue» en `apps/worker/README.md`. Nunca en el repo.
 - La reversión no deshace migraciones, así que cada migración debe funcionar también con el código anterior: primero se agregan columnas o tablas, y se borran en un despliegue posterior.
 
 ## Descartado
