@@ -78,7 +78,10 @@ configurada o ingresarla.
 
 ## 8. Flujo completo del cobro único (LACRE-9)
 
-Sandbox, 2026-12-13 y 2026-12-14. Tarjetas de prueba: `4111 1111 1111 1111`
+Sandbox, 2026-12-13 y 2026-12-14, contra la implementación en Supabase. Las
+premisas son de Wompi y siguen vigentes. Los escenarios tienen el mismo
+contrato en el Worker (#79), probados con un Wompi simulado en
+`apps/worker/test/wompi-*.test.ts`. Tarjetas de prueba: `4111 1111 1111 1111`
 (rechazo) y `4242 4242 4242 4242` (aprobada). Sin credenciales. Los
 `payment_link_id` y las transacciones sirven para contrastar en el panel o con
 `GET /payment_links/<id>` y `GET /transactions`.
@@ -123,7 +126,9 @@ Sandbox, 2026-12-13 y 2026-12-14. Tarjetas de prueba: `4111 1111 1111 1111`
 
 ### 4. Evento perdido recuperado por conciliación
 - Pasos: dejar que no llegue el evento (aquí, firma de eventos mal
-  configurada, 401) y ejecutar `POST /api/wompi/reconcile/scheduled`; repetirla.
+  configurada, 401) y ejecutar la conciliación; repetirla. En Supabase era
+  `POST /api/wompi/reconcile/scheduled`; en el Worker es el Cron Trigger
+  `0 6 * * *` o «Conciliar ahora» (`POST /api/wompi/reconcile`).
 - Esperado: se recupera la transacción y se actualiza el cobro; repetir no
   registra de nuevo el intento.
 - Observado: OK. Pedido `sbx-1797206043`: DECLINED
