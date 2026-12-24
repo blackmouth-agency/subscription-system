@@ -1,6 +1,36 @@
 # subscription-system
 - When reporting information to me, be extremely concise and sacrifice grammar for the sake of concision.
 
+## Comunicación
+
+- Responder en español, conciso. Distinguir hechos, propuestas y
+  limitaciones.
+- Planes: listas y frases cortas; terminar con las preguntas sin resolver.
+- Si una integración no está disponible, decirlo; no simular operaciones
+  remotas.
+- Trabajo en segundo plano (subagentes, tareas largas): lanzarlo, reportar
+  qué corre y devolver el control; revisar su estado cuando el usuario lo
+  pida.
+
+## Reglas del equipo
+
+- GitHub es la fuente de verdad de las historias (Issues del repo de cada
+  sistema), del código, los PRs y la CI, vía `gh`. Infisical para la
+  configuración LOCAL. Plane está archivado (histórico).
+- Commits: Conventional Commits en español (skill `sncommit`), atómicos y en
+  el orden en que se revisan.
+- Ante contradicciones, decisiones de producto o cambios de stack, servicios,
+  costos o arquitectura, preguntar antes de actuar.
+- Antes de tocar servicios externos, identificar proyecto, ambiente y alcance.
+  Infraestructura real u operaciones destructivas requieren confirmación.
+- No mostrar, registrar ni commitear secretos. Producción la gestiona el
+  usuario.
+- Merge solo por instrucción explícita del usuario. El cuerpo de los PRs
+  sigue la skill `pr`, sin notas ni guías de revisión. Para revisar, el
+  usuario divide el PR con la skill `stack-pr`.
+- Antes de agregar código, buscar utilidades y patrones existentes y
+  reutilizarlos si su semántica coincide.
+
 ## Pruebas
 - Worker: `npm run test -w worker` (vitest en workerd con D1 local y `node --test scripts/`); tipos y lint con `npm run check -w worker` y `npm run lint -w worker`.
 - End-to-end: `npx playwright test` desde `e2e/` (compila el portal y levanta el Worker con D1 local). Si otra copia del repo puede correrlo a la vez: `flock /tmp/subscription-system-e2e.lock npx playwright test`.
