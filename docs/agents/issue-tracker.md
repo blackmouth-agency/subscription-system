@@ -1,34 +1,35 @@
-# Issue tracker: Plane
+# Issue tracker: GitHub Issues
 
-Issues y specs viven como work items en Plane, proyecto **LACRE**
-(`project_id = 0cf77a19-fa86-4a80-93f9-e10f1970ac3a`). Todas las operaciones
-van por el MCP `mcp__plane` (desde codemode). GitHub (`gh`) es solo para código,
-PRs y CI: no crear issues en GitHub.
+Issues y specs viven en GitHub Issues del repo de cada sistema
+(`blackmouth-agency/<repo>`). Todas las operaciones van por `gh`. Plane está
+archivado: el histórico y la tabla `LACRE-N → repo#M` están en
+`blackmouth/docs/migracion-plane.md`.
 
 ## Conventions
 
-- **Create**: `workitem create` con `project_id`, `name`, `description_html`
-  (o `description_stripped`). Estado por defecto: Backlog.
-- **Read**: `workitem retrieve_by_identifier` con `workitem_identifier: "LACRE-N"`;
-  comentarios con `workitem_comment list` (`project_id`, `workitem_id`).
-- **List**: `workitem list` con `project_id` y `pql` (ver `get_pql_reference`);
-  los UUID de estado y label se resuelven antes con `state list` / `label list`.
-- **Sub-issue**: `parent = <UUID del padre>` en `create` o `update`. Las épicas
-  son work items padre sin tipo (los tipos de work item no están disponibles).
-  Hijos de un padre: `pql = 'childOf("LACRE-N")'`.
-- **Blocking**: las relaciones de Plane no están disponibles en esta instancia (404).
-  Poner `Blocked by: LACRE-N, LACRE-M` en la primera línea de la descripción.
-  Un ticket está desbloqueado cuando todos sus bloqueadores están en Done o Cancelled.
-- **Comment**: `workitem_comment create` con `comment_html` (HTML).
-- **Labels**: `workitem manage_label` con `add_label_id` / `remove_label_id`
-  (UUID, desde `label list`).
-- **States**: Backlog → Todo → In Progress → Testing → Done; Cancelled.
-  Cambiar con `workitem update` y `state = <UUID>`.
-- **Close**: comentar la explicación y luego mover a Done (completado) o
-  Cancelled (descartado).
+- **Create**: `gh issue create --title … --body-file … --label needs-triage`.
+- **Read**: `gh issue view N --comments`.
+- **List**: `gh issue list --state open --label ready-for-agent`.
+- **Sub-issue**: las épicas usan sub-issues nativos.
+  `gh api -X POST repos/{owner}/{repo}/issues/{padre}/sub_issues -F sub_issue_id=<id>`,
+  con `<id>` = `gh api repos/{owner}/{repo}/issues/N -q .id` (id numérico, no
+  el número). Hijos: `gh api repos/{owner}/{repo}/issues/{padre}/sub_issues`.
+- **Blocking**: dependencia nativa
+  `gh api -X POST repos/{owner}/{repo}/issues/N/dependencies/blocked_by -F issue_id=<id>`
+  y, además, `Blocked by: #N, blackmouth-agency/<repo>#M` en la primera línea
+  del cuerpo. Un ticket está desbloqueado cuando todos sus bloqueadores están
+  cerrados (dentro de implement-spec: cuando ya están en la rama de
+  integración).
+- **Comment**: `gh issue comment N --body-file …`.
+- **States** (labels): `needs-triage` → `ready-for-agent` → `in-progress` →
+  `testing`. Hecho = issue cerrado. Cambiar con
+  `gh issue edit N --add-label … --remove-label …`.
+- **Close**: comentar la explicación y `gh issue close N --reason completed`;
+  descartado: `--reason "not planned"` y label `wontfix`. Los PRs cierran su
+  issue con `Closes #N` en el cuerpo.
 
-Modificar Plane es tocar un servicio externo: confirmar con el usuario antes de
-crear, editar o cerrar work items, salvo que lo haya pedido explícitamente.
+Crear, editar o cerrar issues es tocar GitHub: confirmar con el usuario, salvo
+que lo haya pedido explícitamente.
 
 ## Pull requests as a triage surface
 
@@ -36,18 +37,19 @@ crear, editar o cerrar work items, salvo que lo haya pedido explícitamente.
 
 ## When a skill says "publish to the issue tracker"
 
-Crear un work item en LACRE.
+Crear un issue en el repo del sistema al que pertenece el trabajo.
 
 ## When a skill says "fetch the relevant ticket"
 
-`workitem retrieve_by_identifier` con el identificador `LACRE-N`.
+`gh issue view N --comments` (con `-R blackmouth-agency/<repo>` si es de otro
+repo).
 
 ## Wayfinding operations
 
-- **Map**: work item padre con la label `wayfinder:map`.
-- **Child ticket**: work item con `parent = <map>` y label `wayfinder:<type>`.
-- **Frontier**: hijos del map (`childOf`) en estado abierto, sin asignado y sin
-  bloqueadores abiertos en su línea `Blocked by`; el primero en orden gana.
-- **Claim**: `workitem manage_assignee` con `add_user_id` del usuario actual.
-- **Resolve**: comentar la respuesta, mover a Done y añadir un puntero en
+- **Map**: issue con la label `wayfinder:map`.
+- **Child ticket**: sub-issue del map con la label `wayfinder:<type>`.
+- **Frontier**: sub-issues abiertos del map, sin asignado y sin bloqueadores
+  abiertos; el primero en orden gana.
+- **Claim**: `gh issue edit N --add-assignee @me`.
+- **Resolve**: comentar la respuesta, cerrar y añadir un puntero en
   `## Decisions so far` del map.
