@@ -303,43 +303,26 @@ Verificar:
 - Tras el primer pago real: `charge_notifications` tiene ese aviso con
   `delivered_at` y Lazefore da el pedido por pagado.
 
-## 13. Supabase sin escrituras
+## 13. Supabase borrado
 
-El proyecto queda vivo pero sin nada que escriba; borrarlo se decide aparte.
+Hecho el 2026-12-23. Sin respaldo: nada de Supabase era de uso real y D1
+empezó vacía (#72).
 
-- [ ] SQL Editor: quitar las tareas de `pg_cron`.
-  ```sql
-  select cron.unschedule(jobname) from cron.job
-  where jobname in ('generate-installments', 'reconcile-wompi',
-                    'dispatch-charge-notifications');
-  ```
-- [ ] Edge Functions: borrar `api`, `verify-access` y `delete-account`.
-- [ ] Authentication → Sign In / Providers: desactivar «Allow new users to
-  sign up».
-- [ ] Base en solo lectura y reiniciar (Settings → General → Restart
-  project):
-  ```sql
-  alter database postgres set default_transaction_read_only = on;
-  ```
-  Se deshace con `set default_transaction_read_only = off;` y
-  `alter database postgres reset default_transaction_read_only;`.
-- [ ] Borrar los Workers del portal viejo, que hablaban con Supabase:
-  `npx wrangler delete --name portal-dev` y `npx wrangler delete --name portal`
-  (en la cuenta donde estén).
-- [ ] GitHub, en `development` y `production`: borrar las variables
-  `SUPABASE_PROJECT_ID` y `VITE_SUPABASE_PUBLISHABLE_KEY` y los secretos
-  `SUPABASE_ACCESS_TOKEN` y `SUPABASE_DB_PASSWORD`.
+- [x] Proyectos `bgvqozlhpidxeswylvuw` (desarrollo) y `qsjcphftrnitafsiasut`
+  (producción) borrados desde el panel de Supabase.
+- [ ] Organización de Supabase en el plan Free (Billing).
+- [x] Workers del portal viejo `portal` y `portal-dev` borrados.
+- [x] GitHub: borradas `SUPABASE_PROJECT_ID`, `VITE_SUPABASE_PUBLISHABLE_KEY`,
+  `SUPABASE_DB_PASSWORD` y `WOMPI_RECONCILE_SECRET` de los ambientes, y
+  `SUPABASE_ACCESS_TOKEN`, `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID`
+  del repo (los despliegues usan los de cada ambiente).
+- [ ] Cloudflare → API Tokens: revocar el token del portal viejo.
 
 Verificar:
 
-- `select jobname from cron.job;` → sin filas.
-- `curl -s -o /dev/null -w '%{http_code}\n' https://<ref>.supabase.co/functions/v1/api/me`
-  → 404.
-- En una pestaña nueva del SQL Editor, `show default_transaction_read_only;`
-  → `on`.
-- Las URLs de `portal-dev` y `portal` ya no sirven el portal viejo.
-- `gh variable list --env production` y `gh secret list --env production`
-  (y `development`) sin nombres `SUPABASE_*`.
+- `https://<ref>.supabase.co` no resuelve.
+- `https://portal-dev.<subdominio>.workers.dev` y `portal` responden 404.
+- `gh secret list` y `gh variable list` (repo y ambientes) sin `SUPABASE_*`.
 
 ## 14. Cierre
 
