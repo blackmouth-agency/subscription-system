@@ -77,8 +77,8 @@ correo sin mayúsculas y se crea si no existe. La respuesta trae `link`, el
 enlace de pago vigente (`null` si el cobro ya no está pending). `GET /:id`
 (admin, todos; con `x-api-key`, solo los que creó esa clave, si no 404);
 `GET /` y `GET /:id/activity` (admin, portal: enlaces e intentos).
-Pendiente para LACRE-10 (cobros con Socio): la comisión de un Cobro único
-(Q16 de #72) se redondea hacia abajo a pesos enteros y el resto queda a la
+Pendiente para #50 (antes LACRE-10, cobros con Socio): la comisión de un
+Cobro único (Q16 de #72) se redondea hacia abajo a pesos enteros y el resto queda a la
 agencia (Comisión + agencia = monto). Q16 reemplaza el «al peso más
 cercano» de `docs/qa.md`.
 

@@ -4,7 +4,7 @@ Historias que faltan para cubrir `specs.md` (MVP-PAG-12 a PAG-16 y la sección 5
 
 Antes de la 15 va LACRE-1 (Plane, proyecto Lacre, subhistorias LACRE-4 a LACRE-9): cobros únicos para los pedidos de Lazefore, sin suscripción; hoy Lazefore entra con una clave de API (`docs/lazefore.md`). Deja hechos y genéricos el webhook de Wompi (`wompi_events`, firma, `unique (transaction_id, status)`) y la conciliación (botón del admin y tarea diaria). Las historias 15 a 17 ya no los crean: los extienden a las mensualidades.
 
-Después de LACRE-1 va LACRE-10 (Plane, subhistorias LACRE-11 a LACRE-13): cada cobro único con su Cliente, cobros únicos de Servicios creados por el admin y Socio asociado a mano con comisión por porcentaje. LACRE-11 va antes de LACRE-2. La comisión de un cobro único se redondea hacia abajo a pesos enteros y el resto queda a la agencia (Q16 de #72).
+Después de LACRE-1 va #50 (antes LACRE-10; subhistorias LACRE-11 a LACRE-13 en el histórico de Plane): cada cobro único con su Cliente, cobros únicos de Servicios creados por el admin y Socio asociado a mano con comisión por porcentaje. LACRE-11 va antes de LACRE-2. La comisión de un cobro único se redondea hacia abajo a pesos enteros y el resto queda a la agencia (Q16 de #72).
 
 Economía corre en el Worker con D1 (#72): estas historias siguen `AGENTS.md` («Backend») y la ADR 0001 para el dinero (un `batch` con condiciones y `unique`, con pruebas vitest de reintento, concurrencia y fallo a mitad).
 
