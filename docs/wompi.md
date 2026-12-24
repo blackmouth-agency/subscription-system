@@ -75,3 +75,73 @@ máx. 200). Con llave privada.
 ## 7. Costo de pasarela — NO viene
 Ni la transacción ni el webhook traen comisión. Hay que calcularla con tarifa
 configurada o ingresarla.
+
+## 8. Flujo completo del cobro único (LACRE-9)
+
+Sandbox, 2026-12-13 y 2026-12-14, contra la implementación en Supabase. Las
+premisas son de Wompi y siguen vigentes. Los escenarios tienen el mismo
+contrato en el Worker (#79), probados con un Wompi simulado en
+`apps/worker/test/wompi-*.test.ts`. Tarjetas de prueba: `4111 1111 1111 1111`
+(rechazo) y `4242 4242 4242 4242` (aprobada). Sin credenciales. Los
+`payment_link_id` y las transacciones sirven para contrastar en el panel o con
+`GET /payment_links/<id>` y `GET /transactions`.
+
+### Premisas (antes de validar el flujo)
+- **`single_use` admite reintento tras un rechazo — SÍ.** Enlace `test_zzn6TF`:
+  DECLINED (`12277475-1797205142-12793`) y luego APPROVED
+  (`12277475-1797205195-52141`), mismo `payment_link_id`, `reference` distinta.
+  Tras la aprobación el checkout no deja pagar otra vez («el pago no pudo ser
+  realizado»), aunque la API sigue con `active: true`.
+- **Wompi respeta `expires_at` — SÍ, al pagar.** Enlace `test_MGborL`
+  (vencido): el checkout muestra la pantalla de pago normal, pero rechaza con
+  «Tiempo límite: el tiempo para iniciar la transacción ha expirado». La API
+  sigue con `active: true`. No hace falta desactivar un enlace vencido para que
+  no se pueda pagar.
+
+### 1. Rechazo y reintento sobre el mismo enlace (webhook)
+- Pasos: crear el cobro (`POST /api/charges`), pagar con la tarjeta de rechazo
+  y reintentar en el mismo enlace con la aprobada.
+- Esperado: un cobro `paid` con dos intentos distintos.
+- Observado: OK. Pedido `sbx-b-1797206621`, enlace `test_nnRkeP`: DECLINED
+  `12277475-1797206669-19488` y APPROVED `12277475-1797206702-19149`; cobro
+  `paid`, sin revisión, 2 intentos y 2 eventos con `origin = webhook`.
+
+### 2. Evento de aprobación duplicado
+- Pasos: reenviar dos veces el payload APPROVED original, con su firma, a
+  `POST /api/wompi/events`.
+- Esperado: sigue `paid`, mismo número de intentos, sin revisión.
+- Observado: OK. Ambas respuestas `200 {"received":true,"duplicate":true}`;
+  el cobro `paid`, 2 intentos, 2 eventos, sin `review`.
+
+### 3. Enlace vencido que se renueva
+- Pasos: crear un cobro, dejar vencer el enlace (2 h) sin pagar, abrirlo,
+  repetir `POST /api/charges` con el mismo pedido y otra `Idempotency-Key`,
+  pagar con el enlace nuevo.
+- Esperado: solo el nuevo permite pagar y el anterior sigue en el historial.
+- Observado: OK. Pedido `sbx-c-1797207249`, enlace viejo `test_NcwKrd`
+  rechazado por tiempo límite. El POST devolvió el mismo cobro (200) con un
+  enlace nuevo; el viejo quedó `inactive` y desactivado en Wompi. Pago con el
+  enlace nuevo APPROVED (`12277475-1797262929-22466`) y recuperado por
+  conciliación; cobro `paid`. El historial conserva los tres enlaces `inactive`.
+
+### 4. Evento perdido recuperado por conciliación
+- Pasos: dejar que no llegue el evento (aquí, firma de eventos mal
+  configurada, 401) y ejecutar la conciliación; repetirla. En Supabase era
+  `POST /api/wompi/reconcile/scheduled`; en el Worker es el Cron Trigger
+  `0 6 * * *` o «Conciliar ahora» (`POST /api/wompi/reconcile`).
+- Esperado: se recupera la transacción y se actualiza el cobro; repetir no
+  registra de nuevo el intento.
+- Observado: OK. Pedido `sbx-1797206043`: DECLINED
+  `12277475-1797206112-82422` y APPROVED `12277475-1797206225-97524`. Primera
+  ejecución `recovered: 2`, cobro `paid`, eventos con `origin = reconciliation`;
+  segunda ejecución `recovered: 0, duplicates: 2`. Las transacciones de enlaces
+  que no son de un cobro se cuentan como `ignored`.
+
+### Lecciones de la prueba
+- El webhook valida con el secreto de eventos del **mismo ambiente** que tiene
+  la URL configurada. Con otro secreto responde 401 y Wompi reintenta; no queda
+  nada guardado hasta que lo recupere la conciliación.
+- `expires_at` se compara con el reloj de Wompi. Si el reloj del servidor va
+  atrasado, el enlace nace vencido (visto con 5 h de desfase). Mantener NTP.
+- En local, el webhook necesita un túnel (ngrok) y cambiar la URL de eventos en
+  el panel cada vez que cambia el túnel; sin él, la conciliación cubre el pago.
